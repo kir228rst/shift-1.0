@@ -1,0 +1,32 @@
+name: Build and test SHIFT
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test, build and package SHIFT
+        run: .\package.ps1
+      - name: Package application
+        uses: actions/upload-artifact@v7
+        with:
+          name: SHIFT-windows-x64
+          if-no-files-found: error
+          path: |
+            bin/SHIFT-1.0-Setup-x64.exe
+            bin/Shift.exe
+            bin/SHA256SUMS.txt
+            assets/notices.txt

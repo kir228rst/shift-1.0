@@ -1,0 +1,141 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+class Checks {
+    [STAThread] public static int Main(){
+        string sandbox=Path.Combine(Path.GetTempPath(),"ShiftChecks-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(sandbox);
+        Library.Home=sandbox;Library.Config=Path.Combine(sandbox,"library.xml");
+        try{
+            var app=new Application();
+            var win=new Shift(true){ShowInTaskbar=false,Opacity=0,WindowStartupLocation=WindowStartupLocation.Manual,Left=-12000,Width=1440,Height=844};
+            int result=1;
+            win.ContentRendered+=delegate{
+                try {win.Verify();File.AppendAllText("checks.log","PASS\n");result=0;}
+                catch(Exception e){File.AppendAllText("checks.log",e.ToString());}
+                finally {win.Close();}
+            };
+            app.Run(win);
+            return result;
+        }catch(Exception e){File.AppendAllText("checks.log",e.ToString());return 1;}
+        finally{
+            foreach(string path in Directory.GetFiles(sandbox))File.Delete(path);
+            Directory.Delete(sandbox);
+        }
+    }
+}
+
+partial class Shift {
+    static void Check(bool success,string label){
+        if(!success)throw new Exception("Failed: "+label);
+        File.AppendAllText("checks.log",label+" OK\n");
+    }
+    void Capture(string name){
+        UpdateLayout();
+        var bitmap=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(root);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+        using(var stream=File.Create(name+".png"))png.Save(stream);
+    }
+    Control FindControl(string id){
+        UpdateLayout();
+        var controls=ControlsOf(modalBody??root as Panel).ToList();
+        var item=controls.Find(c=>c.Uid==id);
+        if(item==null)throw new Exception("Missing "+id+" in "+string.Join(" ",controls.Select(c=>c.Uid)));
+        return item;
+    }
+    void Click(string id){
+        var b=(Button)FindControl(id);
+        b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+    }
+    void Inject(int bits){
+        HandleInput(new GamepadState{buttons=(ushort)bits},DateTime.UtcNow);
+        HandleInput(new GamepadState(),DateTime.UtcNow);
+        UpdateLayout();
+    }
+    public void Verify(){
+        Check(lib.Games.Count==0&&p.Controller.Enabled,"Isolated profile");
+        File.WriteAllText(Library.Config,"<Prefs><Motion>false</Motion></Prefs>");
+        var legacy=new Library().P;
+        Check(legacy.Controller.Enabled&&!legacy.Motion&&legacy.Controller.Repeat==125,"3.3 profile upgrade");
+        foreach(var f in new[]{regular,medium,semi,bold,heading,titleFace,logoFace}){
+            GlyphTypeface t;
+            Check(new Typeface(f,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal).TryGetGlyphTypeface(out t)
+                &&t.CharacterToGlyphMap.ContainsKey((int)'Я')&&t.FontUri.ToString().StartsWith("pack:"),f.Source);
+        }
+        Go(0);Click("add-game");Capture("add");
+        Cancel();Check(!modal&&lib.Games.Count==0,"Add dialog can be cancelled");
+        Settings();Click("settings2");
+        bool enabled=options.Enabled;options.Enabled=false;ReadControllers();options.Enabled=enabled;lastButtons=0;
+        Capture("controller");Cancel();Capture("library");
+        Width=874;Height=558;UpdateLayout();Go(0);Capture("compact");
+        AddGames();Capture("add-small");Cancel();Settings();Click("settings2");Capture("controller-small");Cancel();
+        Width=1440;Height=844;UpdateLayout();
+        string a=Path.Combine(Library.Home,"a.exe"),b=Path.Combine(Library.Home,"b.exe");
+        string moved=Path.Combine(Library.Home,"moved.exe");
+        File.Copy(typeof(Shift).Assembly.Location,a);File.Copy(a,b);
+        Import(new[]{a});
+        ((TextBox)FindControl("game-name")).Text="Тест";
+        ((TextBox)FindControl("arguments")).Text="-windowed";
+        Click("edit:Сюжетные");
+        Click("edit:Соревновательные");
+        ((TextBox)FindControl("tag-input")).Text="С друзьями";
+        Click("tag-add");Click("commit");
+        var first=cur;
+        Check(first!=null&&first.Name=="Тест"&&first.State==PlayState.Ready&&first.E.Types=="Сюжетные|Соревновательные|С друзьями","Import and custom tags");
+        var command=Library.Start(first);
+        Check(command.FileName==a&&command.WorkingDirectory==Library.Home&&command.Arguments=="-windowed","Executable launch parameters");
+        first.E.Last=100;first.E.Star=true;
+        Import(new[]{a,a});Click("commit");
+        Check(lib.Games.Count==1,"Duplicate import");
+        Import(new[]{a,b});Click("edit:Соревновательные");Click("commit");
+        Check(lib.Games.Count==2&&Types(first).Length==3&&lib.Games[1].E.Types=="Соревновательные","Batch merge");
+        File.Move(a,moved);
+        Availability.Check(first);Check(first.State==PlayState.Check,"Moved file detected");
+        Launch(first);Check(modal&&pending==null,"Repair action instead of launch");
+        Cancel();
+        lib.StoreLocal(first,moved,first.Name,null,"-windowed",Types(first));
+        Check(first.State==PlayState.Ready&&first.E.Last==100&&first.E.Star&&first.E.Id==first.Id&&first.Target==moved,"Rebind retains history");
+        Launch(first);Check(pending==first&&modal,"Launch confirmation");
+        Cancel();Check(pending==null,"Cancel launch");
+        Properties(first);UpdateLayout();Check(modal,"Game properties");Cancel();
+        OpenPicker();Click("tag:Сюжетные");Click("tag:Соревновательные");Click("and");
+        Check(suggestions.Matches.Count==1&&suggestions.Current==first,"Both highlighted tags");
+        Click("or");Check(suggestions.Matches.Count==2,"Any highlighted tag");
+        var previous=suggestions.Current;NextPick();Check(previous!=suggestions.Current,"No shuffle repeat");
+        Click("view");Check(shown.Count==2&&collection!=null,"Presentation of picks");Cancel();
+        Similar(first);Check(suggestions.Current!=first,"Similar game excludes source");Cancel();
+        Settings();Click("settings2");
+        Click("slot2");Click("stick1");Click("confirm1");Click("search1");
+        ((Slider)FindControl("deadzone")).Value=30;
+        ((Slider)FindControl("repeat")).Value=195;
+        Check(options.Device==2&&options.Stick==1&&options.DeadZone==30&&options.Repeat==195,"Device, stick, threshold, repeat");
+        Check(options.Remap(4096)==8192&&options.Remap(8192)==4096&&options.Remap(32768)==16384,"Controller bindings");
+        Check(lib.Save(),"Save isolated profile");
+        var restored=new Library().P;
+        Check(restored.Controller.Device==2&&restored.Controller.DeadZone==30&&restored.Controller.SwapSearch&&
+           restored.Items.Any(x=>x.File==moved&&x.Arguments=="-windowed"&&x.Star),"Persistent settings and local games");
+        Click("pad-test");Inject(8192);Check(padTest&&pending==null,"Input test never launches");
+        Inject(32);Check(!padTest&&settingsTab==2,"Back exits input test");
+        Click("on1");Cancel();
+        Inject(8192);Check(pending==null,"Disabled controller ignores input");
+        Settings();Click("settings2");Click("on0");Cancel();Go(0);
+        Inject(8192);Check(pending==cur,"Swap confirm");Inject(4096);Check(!modal,"Swap cancel");
+        int before=index;
+        HandleInput(new GamepadState{rx=5000},DateTime.UtcNow);Check(index==before,"Dead zone");
+        HandleInput(new GamepadState{rx=21000},DateTime.UtcNow);Check(index==1,"Right stick input");
+        Inject(0);
+        Settings();Click("settings2");Click("pad-reset");
+        Check(options.Device==0&&!options.SwapConfirm&&options.Stick==0&&options.Repeat==125,"Independent controller reset");
+        Cancel();usingPad=false;Go(0);
+        var empty=lib.Games[1];empty.E.Hidden=true;var q=new PlayFilter();
+        Check(!q.Includes(empty),"Hidden game excluded");
+    }
+}

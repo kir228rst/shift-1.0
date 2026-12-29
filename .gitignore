@@ -1,0 +1,27 @@
+# Local compilation and IDE files
+/bin/
+/obj/
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.pdb
+*.g.resources
+*.exe
+*.dll
+*.zip
+*.log
+
+# Keep local library records and launch targets out of version control
+library.xml*
+*.lnk
+*.url
+*.acf
+*.vdf
+*.item
+*.tmp
+*.bak
+*.env
+Thumbs.db
+Desktop.ini

@@ -408,7 +408,10 @@ partial class Shift:Window {
    searchBox=box;
   }
   var sys=Put(top,Row(),0,0,full?margin:12,0,H.Right,V.Center);
-  Put(sys,Keyed(Icon("\uE740",full?"Выйти из полноэкранного режима   F11":"На весь экран   F11",Fullscreen,narrow?32:40,17,white),"fullscreen"),0,0,narrow?0:4,0,H.Center,V.Center);
+  string outline=full?"M0,4 H4 V0 H6 V6 H0Z M12,0 H14 V4 H18 V6 H12Z M0,12 H6 V18 H4 V14 H0Z M12,12 H18 V14 H14 V18 H12Z":
+      "M0,0 H6 V2 H2 V6 H0Z M12,0 H18 V6 H16 V2 H12Z M0,12 H2 V16 H6 V18 H0Z M16,12 H18 V18 H12 V16 H16Z";
+  Put(sys,Keyed(Btn(Vector(outline,17,17,white),Fullscreen,narrow?32:40,40,clear,10,
+      full?"Выйти из полноэкранного режима   F11":"На весь экран   F11"),"fullscreen"),0,0,narrow?0:4,0,H.Center,V.Center);
   if(!searching)Put(sys,Icon("\uE721","Поиск   /",()=>Search(true),narrow?34:42,19,white),0,0,narrow?0:8,0,H.Center,V.Center);
   clock=Put(sys,T(DateTime.Now.ToString("HH:mm"),16,white,550),narrow?3:12,0,narrow?5:12,0,H.Center,V.Center);
   Put(sys,Icon("\uE713","Настройки",Settings,42,20,white),0,0,full?0:(narrow?5:22),0,H.Center,V.Center);

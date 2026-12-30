@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -74,6 +74,7 @@ public static class Availability {
 internal sealed class PlayFilter {
     public PlayState? Scope = PlayState.Ready;
     public bool AllTags, Favorites;
+    public int Strategy;
     public List<string> Tags = new List<string>();
     public string Exclude;
     public const string Untagged = "Без тегов";
@@ -107,12 +108,39 @@ internal sealed class PlayFilter {
         return Eligible(g) && (Scope==null || Scope==g.State) && TagsMatch(g);
     }
     public List<Game> Results(IEnumerable<Game> library) {
-        return library.Where(Includes).OrderByDescending(Hits)
+        var games=library.Where(g=>!g.Tool&&!g.E.Hidden).ToList();
+        var pool=games.Where(Includes).ToList();
+        if(Strategy==2)return pool;
+        if(Strategy==1)return pool.OrderBy(g=>g.Recent==0).ThenBy(g=>g.Recent).ThenByDescending(Hits).ToList();
+        var taste=new Dictionary<string,double>(StringComparer.CurrentCultureIgnoreCase);
+        foreach(var game in games){
+            var labels=GameTags(game);
+            double interest=(game.E.Star?3:0)+Math.Min(3,Math.Log(1+game.Minutes/60d));
+            if(interest<=0||labels.Length==0)continue;
+            foreach(string tag in labels){
+                double score;taste.TryGetValue(tag,out score);
+                taste[tag]=score+interest/labels.Length;
+            }
+        }
+        double norm=taste.Values.DefaultIfEmpty(1).Max();
+        long now=Library.Now;
+        Func<Game,double> rank=g=>{
+            var labels=GameTags(g);
+            int hits=Hits(g);
+            double relevance=hits*20;
+            if(Exclude!=null)relevance+=6.0*hits/Math.Max(1,Tags.Count+labels.Length-hits);
+            double preference=labels.Select(t=>taste.ContainsKey(t)?taste[t]/norm:0).DefaultIfEmpty(0).Average();
+            double age=(now-g.Recent)/86400d;
+            double rest=g.Recent<=0?.8:age<1?-1.5:Math.Min(1.2,age/14);
+            return relevance+preference*2+(g.E.Star?1.2:0)+rest+
+                (g.State==PlayState.Ready?1.8:g.State==PlayState.Check?-3:0);
+        };
+        return pool.OrderByDescending(rank)
             .ThenByDescending(g=>g.State==PlayState.Ready).ThenBy(g=>g.Name).ToList();
     }
 }
 
-// Shuffle each group once, preferring games matching more of the selected tags.
+// Score once per selection. Keep the sequence stable while browsing it.
 // Even when the next cycle starts, it never immediately repeats the previous game.
 internal sealed class PickDeck {
     readonly Random random = new Random();
@@ -120,6 +148,7 @@ internal sealed class PickDeck {
     public List<Game> Matches = new List<Game>();
     public Game Current;
     PlayFilter filter;
+    public int Position {get{return Matches.Count-deck.Count;}}
     public void Reset(IEnumerable<Game> games, PlayFilter criteria, Game avoid) {
         filter = criteria;
         Matches = criteria.Results(games);
@@ -130,8 +159,7 @@ internal sealed class PickDeck {
     public void Next() {
         if (Matches.Count == 0) { Current=null; return; }
         if (deck.Count == 0) {
-            var order = Matches.OrderByDescending(g=>filter.Hits(g))
-                .ThenByDescending(g=>g.State==PlayState.Ready).ThenBy(g=>random.Next()).ToList();
+            var order = filter.Strategy==2 ? Matches.OrderBy(g=>random.Next()).ToList() : Matches.ToList();
             if (order.Count>1 && order[0]==Current) {
                 var old = order[0];
                 order.RemoveAt(0);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -192,8 +192,10 @@ partial class Shift:Window {
   wt=wt<=449?400:wt<550?500:wt<650?600:700;
   FontFamily face=wt==400?regular:wt==500?medium:wt==600?semi:bold;
   var block=new TextBlock{Text=s,FontFamily=face,FontSize=n,Foreground=B(c),FontWeight=FontWeight.FromOpenTypeWeight(wt),VerticalAlignment=V.Center,TextTrimming=TextTrimming.CharacterEllipsis};
-  TextOptions.SetTextFormattingMode(block,TextFormattingMode.Ideal);
-  TextOptions.SetTextRenderingMode(block,TextRenderingMode.Grayscale);
+  block.SnapsToDevicePixels=true;
+  TextOptions.SetTextFormattingMode(block,n<19?TextFormattingMode.Display:TextFormattingMode.Ideal);
+  TextOptions.SetTextRenderingMode(block,TextRenderingMode.ClearType);
+  TextOptions.SetTextHintingMode(block,TextHintingMode.Fixed);
   return block;
  }
  static readonly Dictionary<string,int> Symbols=new Dictionary<string,int>{
@@ -276,15 +278,15 @@ partial class Shift:Window {
  static void Stroke(Border b,string c,double thick=1){b.BorderBrush=B(c);b.BorderThickness=new Thickness(thick);}
  BitmapSource Img(string file,int w,bool ico=false){
   if(string.IsNullOrEmpty(file))return null;
-  string k=file+w;BitmapSource img;
-  if(images.TryGetValue(k,out img))return img;
+  string k=(ico?"icon:":"art:")+w+"|"+file;BitmapSource img;
+  if(images.TryGetValue(k,out img)){Touch(k);return img;}
   try{
    if(ico){using(var i=System.Drawing.Icon.ExtractAssociatedIcon(file))img=Imaging.CreateBitmapSourceFromHIcon(i.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());}
    else{
     var b=new BitmapImage();b.BeginInit();b.CacheOption=BitmapCacheOption.OnLoad;b.DecodePixelWidth=w;
     b.UriSource=new Uri(file,UriKind.Absolute);b.EndInit();img=b;
    }
-   img.Freeze();if(images.Count>72)foreach(var old in images.Keys.Take(24).ToArray())images.Remove(old);images[k]=img;return img;
+   img.Freeze();CacheImage(k,img);return img;
   }catch{return null;}
  }
  static void ClipTo(Grid e,double r){
@@ -316,7 +318,8 @@ partial class Shift:Window {
   Title="SHIFT 1.0  •  Библиотека игр";WindowStyle=WindowStyle.None;
   WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(5),GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(0),UseAeroCaptionButtons=false});
   Background=B(ink);Foreground=B(white);FontFamily=medium;UseLayoutRounding=true;
-  TextOptions.SetTextFormattingMode(this,TextFormattingMode.Ideal);
+  SnapsToDevicePixels=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
+  TextOptions.SetTextRenderingMode(this,TextRenderingMode.ClearType);
   RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.HighQuality);
   WindowStartupLocation=WindowStartupLocation.CenterScreen;MinWidth=874;MinHeight=558;
   var wa=SystemParameters.WorkArea;Width=Math.Min(1440,wa.Width-28);Height=Math.Min(844,wa.Height-24);
@@ -337,8 +340,8 @@ partial class Shift:Window {
   shade.MouseDown+=(s,e)=>{if(e.OriginalSource==shade)CloseSheet();e.Handled=true;};
   toast=Put(root,Box("#FA292D38",14),0,0,0,56,H.Center,V.Bottom);toast.Padding=M(24,13,24,13);toast.Visibility=Visibility.Collapsed;
   timer.Interval=TimeSpan.FromSeconds(2.6);timer.Tick+=delegate{timer.Stop();toast.Visibility=Visibility.Collapsed;};
-  minute.Interval=TimeSpan.FromSeconds(1);minute.Tick+=delegate{if(clock!=null)clock.Text=DateTime.Now.ToString("HH:mm");};minute.Start();
-  root.SizeChanged+=delegate{if(root.ActualWidth>300&&root.ActualHeight>200)LayoutAll();};
+  minute.Interval=TimeSpan.FromSeconds(1);minute.Tick+=delegate{if(clock!=null){string now=DateTime.Now.ToString("HH:mm");if(clock.Text!=now)clock.Text=now;}};minute.Start();
+  root.SizeChanged+=delegate{if(root.ActualWidth>300&&root.ActualHeight>200)QueueLayout();};
   StateChanged+=delegate{root.Margin=new Thickness(!full&&WindowState==WindowState.Maximized?7:0);};
   PreviewMouseWheel+=(s,e)=>{if(!modal&&e.Delta!=0){Move((e.Delta>0?-1:1)*(p.GridMode?slots:1));e.Handled=true;}};
   MouseDown+=(s,e)=>{if(e.ChangedButton==MouseButton.XButton1)Cancel();};
@@ -350,11 +353,6 @@ partial class Shift:Window {
   page=0;
  }
  void Maximize(){if(full){Fullscreen();return;}WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;}
- void Fullscreen(){
-  if(!full){oldWindow=WindowState;full=true;WindowState=WindowState.Normal;ResizeMode=ResizeMode.NoResize;WindowState=WindowState.Maximized;}
-  else{full=false;WindowState=WindowState.Normal;ResizeMode=ResizeMode.CanResize;WindowState=oldWindow;}
-  Nav();
- }
  void LayoutAll(){
   width=root.ActualWidth>300?root.ActualWidth:Width;height=root.ActualHeight>200?root.ActualHeight:Height;
   margin=Math.Round(Math.Max(39,width*.047));
@@ -386,22 +384,22 @@ partial class Shift:Window {
   var logo=Put(top,Row(),margin,0,0,0,H.Left,V.Center);
   var dash=Put(logo,Box(accent,2),0,1,11,0,H.Center,V.Center);dash.Width=4;dash.Height=22;dash.Background=live;dash.Effect=LiveGlow(10,.65);
   var mark=Put(logo,T("SHIFT",narrow?18:22,white,700),0,0,0,1,H.Left,V.Center);mark.FontFamily=logoFace;mark.FontWeight=W.ExtraBold;
-  double left=margin+(narrow?121:165);
+  double left=margin+(narrow?(width<965?100:121):165);
   if(!searching){
    var nav=Put(top,Row(),left,0,0,0,H.Left,V.Center);
    foreach(int x in selectionTabs){
     bool selected=x==page||x==0&&(page==6||page==3||page==4);
     var inside=new Grid{Height=72};
-    var txt=Put(inside,T(tabs[x],narrow?14:16,selected?white:"#C6C8CE",selected?600:500),narrow?9:16,0,narrow?9:16,0,H.Center,V.Center);
+    var txt=Put(inside,T(tabs[x],narrow?14:16,selected?white:"#C6C8CE",selected?600:500),narrow?(width<965?5:9):16,0,narrow?(width<965?5:9):16,0,H.Center,V.Center);
     if(selected){
-     var indicator=Put(inside,Box(accent,2),narrow?9:16,0,narrow?9:16,0,H.Stretch,V.Bottom);indicator.Height=3;
+     var indicator=Put(inside,Box(accent,2),narrow?(width<965?5:9):16,0,narrow?(width<965?5:9):16,0,H.Stretch,V.Bottom);indicator.Height=3;
      indicator.Background=live;indicator.Effect=LiveGlow(10,.48);
     }
     Put(nav,Btn(inside,()=>Go(x),double.NaN,72,clear,10));
    }
   }else{
    var box=new Grid();var holder=Put(top,Box("#25FFFFFF",12,box),left,0,0,0,H.Left,V.Center);
-   holder.Width=Math.Min(610,width-left-267);holder.Height=45;
+   holder.Width=Math.Min(610,width-left-308);holder.Height=45;
    Put(box,I("\uE721",18,white),15,0,0,0,H.Left,V.Center);
    var prompt=Put(box,T("Название игры, жанр или платформа",16,dim),47,0,44,0,H.Stretch,V.Center);
    prompt.Visibility=search.Text==""?Visibility.Visible:Visibility.Collapsed;
@@ -410,7 +408,8 @@ partial class Shift:Window {
    searchBox=box;
   }
   var sys=Put(top,Row(),0,0,full?margin:12,0,H.Right,V.Center);
-  if(!searching)Put(sys,Icon("\uE721","Поиск   /",()=>Search(true),42,19,white),0,0,narrow?0:8,0,H.Center,V.Center);
+  Put(sys,Keyed(Icon("\uE740",full?"Выйти из полноэкранного режима   F11":"На весь экран   F11",Fullscreen,narrow?32:40,17,white),"fullscreen"),0,0,narrow?0:4,0,H.Center,V.Center);
+  if(!searching)Put(sys,Icon("\uE721","Поиск   /",()=>Search(true),narrow?34:42,19,white),0,0,narrow?0:8,0,H.Center,V.Center);
   clock=Put(sys,T(DateTime.Now.ToString("HH:mm"),16,white,550),narrow?3:12,0,narrow?5:12,0,H.Center,V.Center);
   Put(sys,Icon("\uE713","Настройки",Settings,42,20,white),0,0,full?0:(narrow?5:22),0,H.Center,V.Center);
   if(!full){
@@ -425,7 +424,7 @@ partial class Shift:Window {
   if(cur==scene&&!force)return;
   scene=cur;
   var file=cur==null?null:cur.Banner??cur.Wide??cur.Art;
-  var img=Img(file,1440);
+  var img=Img(file,Math.Min(2160,Math.Max(1200,(int)(width*VisualTreeHelper.GetDpi(this).DpiScaleX))));
   var layer=new Grid{Background=B(ink)};
   var right=new Grid();
   if(img!=null){
@@ -433,7 +432,7 @@ partial class Shift:Window {
    var bg=Put(layer,new Border{Background=b},-60,-60,-60,-60);
    bgBlur=new System.Windows.Media.Effects.BlurEffect{Radius=p.Blur,RenderingBias=System.Windows.Media.Effects.RenderingBias.Performance};
    bg.Effect=bgBlur;
-   bg.CacheMode=new BitmapCache{RenderAtScale=.68};
+   bg.CacheMode=new BitmapCache{RenderAtScale=p.Blur>10?.36:p.Blur>0?.6:1};
    Put(layer,Box("#94000000",0));
    if(!p.GridMode){
     right.OpacityMask=Gradient(true,"#00FFFFFF","0","#00FFFFFF",".32","#44FFFFFF",".49","#DEFFFFFF",".7","#FFFFFFFF","1");
@@ -479,7 +478,7 @@ partial class Shift:Window {
    Hint(left,"←  →","Выбор игры",()=>Move(1));
    if(cur!=null)Hint(left,"Enter",cur.State==PlayState.Check?ActionName(cur):cur.Installed?"Запуск":"Установка",Confirm);
    Hint(left,"/","Поиск",()=>Search(true));Hint(left,"Esc","Назад",Cancel);
-   if(width>=1110)Hint(left,"F11",full?"В окно":"На весь экран",Fullscreen);
+   if(width>=970)Hint(left,"F11",full?"В окно":"На весь экран",Fullscreen);
   }
   Put(foot,T(page==3?shown.Count+" прилож.":Total(shown.Count),14,muted,600),0,0,margin,0,H.Right,V.Center);
  }
@@ -578,7 +577,7 @@ partial class Shift:Window {
   var right=Put(category,Row(),0,0,0,0,H.Right,V.Center);
   if(collection!=null||filter!=""||source!=""||searching)Put(right,Btn(Pair(I("\uE711",12,muted),"Сбросить",14,muted),()=>Go(page),117,36),0,0,13,0,H.Left,V.Center);
   if(page!=3&&page!=4){
-   if(compact)Put(right,Icon("\uE710","Добавить игру   Insert",AddGames,38,16,white,"#1CFFFFFF"),0,0,9);
+   if(compact)Put(right,Keyed(Icon("\uE710","Добавить игру   Insert",AddGames,38,16,white,"#1CFFFFFF"),"add-game"),0,0,9);
    else Put(right,Keyed(Btn(Pair(I("\uE710",14,muted),"Добавить игру",14,white,600),AddGames,156,38,"#1CFFFFFF",11,"Добавить EXE или ярлык   Insert"),"add-game"),0,0,10);
    PickerButton(right);
   }
@@ -600,8 +599,12 @@ partial class Shift:Window {
   Put(platform,T(g.Platform,15,white,550));
   if(!g.Installed&&g.Platform=="Steam"&&width>1100)Put(platform,T("Из истории запусков",14,dim),16,0,0,0,H.Left,V.Center);
   double sz=Math.Min(48,Math.Max(28,width*.035));
-  var title=Put(wrap,new Viewbox{Child=TitleText(g.Name,sz,true),Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly},-2,0,0,small?8:15,H.Left);
-  title.MaxWidth=width*.625;title.Height=sz*1.34;
+  var title=TitleText(g.Name,sz,true);
+  title.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+  double limit=width*.65;
+  if(title.DesiredSize.Width>limit)title.FontSize=Math.Max(22,Math.Floor(sz*limit/title.DesiredSize.Width));
+  title.MaxWidth=limit;title.Height=Math.Ceiling(sz*1.34);title.ToolTip=g.Name;
+  Put(wrap,title,-2,0,0,small?8:15,H.Left);
   var meta=Put(wrap,Row(),1,0,0,small?17:28);
   Action<FrameworkElement,string> pair=(icon,txt)=>{
    var item=Put(meta,Pair(icon,txt,width<1150?13:15,muted,500,9),0,0,width<1150?18:26,0,H.Left,V.Center);
@@ -625,7 +628,7 @@ partial class Shift:Window {
    Put(actions,btn,0,0,13);
    if(actionFocus==k++){btn.BorderThickness=new Thickness(2);btn.BorderBrush=B(white);}
   }
-  if(actionFocus<0&&!searching&&!settingsOpen)Enter(title,5);
+  if(actionFocus<0&&!searching&&!settingsOpen&&!sizing)Enter(title,5);
  }
  void Catalog(bool reset,bool center=true){
   if(reset){lane.Children.Clear();tiles.Clear();anchor=0;track.BeginAnimation(TranslateTransform.XProperty,null);track.BeginAnimation(TranslateTransform.YProperty,null);track.X=track.Y=0;}
@@ -664,7 +667,7 @@ partial class Shift:Window {
    var prop=grid?TranslateTransform.YProperty:TranslateTransform.XProperty;
    track.BeginAnimation(prop,Motion&&!reset?Tween(from,dest,285):null);
   }
-  if(reset&&Motion&&!searching)Enter(ribbon,10);
+  if(reset&&Motion&&!searching&&!sizing)Enter(ribbon,10);
  }
  void UpdateCard(Tile t,bool active,bool created){
    t.Selected=active;Panel.SetZIndex(t.Card,active?2:0);
@@ -699,13 +702,14 @@ partial class Shift:Window {
  }
  Tile BuildCard(int k){
   Game g=shown[k];var tile=new Tile{Index=k};
-  var tr=new TransformGroup();tr.Children.Add(tile.Zoom);tr.Children.Add(tile.Drift);
+  var tr=tile.Drift;
   var box=tile.Card=new Grid{Width=cw,Height=ch,Cursor=Cursors.Hand,Background=B(clear),RenderTransformOrigin=new Point(.5,.5),RenderTransform=tr};
-  var edge=tile.Edge=Put(box,Box(accent,16),-2,-2,-2,-2);
+  var frame=Put(box,new Grid{RenderTransformOrigin=new Point(.5,.5),RenderTransform=tile.Zoom});
+  var edge=tile.Edge=Put(frame,Box(accent,16),-2,-2,-2,-2);
   edge.IsHitTestVisible=false;
-  var surface=tile.Image=Put(box,new Grid{Width=cw,Height=ch,Background=B(card)});ClipTo(surface,14);
+  var surface=tile.Image=Put(frame,new Grid{Width=cw,Height=ch,Background=B(card)});ClipTo(surface,14);
   string sourceFile=Artwork(g);
-  var img=Img(sourceFile,sourceFile==g.Banner?1010:640);
+  var img=Img(sourceFile,CardPixels());
   if(img!=null){
    var brush=PosterBrush(g,img);
    surface.Background=brush;
@@ -717,16 +721,16 @@ partial class Shift:Window {
    else Put(surface,T(g.Name.Substring(0,1).ToUpper(),ch*.45,"#65FFFFFF",900),0,0,0,18,H.Center,V.Center);
   }
   Put(surface,new Border{Background=Gradient(false,"#1007080A","0","#0107080A",".32","#5D07080A",".58","#E407080A",".93","#F307080A","1")});
-  var caption=Put(surface,new StackPanel(),16,0,15,13,H.Stretch,V.Bottom);
+  var caption=Put(box,new StackPanel(),16,0,15,13,H.Stretch,V.Bottom);
   var captionTitle=TitleText(g.Name,cw<260?15:17,false);
   captionTitle.MaxWidth=cw-32;
   var measured=new FormattedText(g.Name,System.Globalization.CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,new Typeface(heading,FontStyles.Normal,W.Medium,FontStretches.Normal),captionTitle.FontSize,B(white),VisualTreeHelper.GetDpi(this).PixelsPerDip);
-  if(measured.Width>cw-33)captionTitle.FontSize=Math.Max(13.5,Math.Floor(captionTitle.FontSize*(cw-33)/measured.Width*2)/2);
+  if(measured.Width>cw-33)captionTitle.FontSize=Math.Max(14,Math.Floor(captionTitle.FontSize*(cw-33)/measured.Width));
   if(measured.Width*captionTitle.FontSize/(cw<260?15:17)>cw-33&&ch>142){captionTitle.TextWrapping=TextWrapping.Wrap;captionTitle.MaxHeight=36;}
   Put(caption,captionTitle).ToolTip=g.Name;
   string status=!g.Installed?"Не установлено":p.ShowTime&&g.Minutes>0?(g.Minutes>=60?g.Minutes/60+" ч":g.Minutes+" мин"):"Установлено";
   Put(caption,T(status,13,"#E1E3E7",500),0,3);
-  var badge=Put(surface,Box("#DB0D0F14",12,T("",10.5,shadeAccent,650)),12,12,0,0,H.Left,V.Top);
+  var badge=Put(box,Box("#DB0D0F14",12,T("",11,shadeAccent,650)),12,12,0,0,H.Left,V.Top);
   badge.Padding=M(10,5,10,5);tile.Badge=badge;
   box.MouseMove+=(s,e)=>{
    var loc=e.GetPosition(root);
@@ -851,6 +855,7 @@ partial class Shift:Window {
  void Keys(object sender,KeyEventArgs e){
   if(usingPad){usingPad=false;Footer();Heading();}
   Key key=e.Key;
+  if(key==Key.F11||key==Key.System&&e.SystemKey==Key.Enter){if(!e.IsRepeat)Fullscreen();e.Handled=true;return;}
   if(key==Key.Escape){Cancel();e.Handled=true;return;}
   if(modal){
    if(pickerOpen&&key==Key.R){if(!e.IsRepeat)NextPick();e.Handled=true;return;}
@@ -867,7 +872,6 @@ partial class Shift:Window {
   if(key==Key.Left||key==Key.Right||key==Key.Up||key==Key.Down)Direction(key==Key.Left||key==Key.Up?-1:1,key==Key.Up||key==Key.Down);
   else if(key==Key.Enter){if(!e.IsRepeat)Confirm();}
   else if(key==Key.OemQuestion||key==Key.Divide||key==Key.OemPeriod&&Keyboard.Modifiers==ModifierKeys.Shift||key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control)Search(true);
-  else if(key==Key.F11)Fullscreen();
   else if(key==Key.Tab)SwitchTab(Keyboard.Modifiers==ModifierKeys.Shift?-1:1);
   else if(key==Key.F5)Refresh();
   else if(key==Key.Insert)AddGames();
@@ -966,7 +970,7 @@ partial class Shift:Window {
   Option(st,"Выбрать обложку",()=>{
    var d=new OpenFileDialog{Filter="Изображения|*.jpg;*.jpeg;*.png;*.bmp"};
    if(d.ShowDialog(this)!=true)return;
-   images.Clear();if(Img(d.FileName,420)==null){Note("Не удалось прочитать изображение");return;}
+   ClearImages();if(Img(d.FileName,420)==null){Note("Не удалось прочитать изображение");return;}
    g.E.Cover=d.FileName;GamePalette.Set(g);CloseSheet();Save();Render();
   },false,"\uEB9F");
   if(g.E.Cover!=null)Option(st,"Сбросить обложку",()=>{g.E.Cover=null;GamePalette.Set(g);CloseSheet();Save();Render();});
@@ -1076,7 +1080,7 @@ partial class Shift:Window {
  }
 
 
- void Refresh(){images.Clear();lib.Scan();Go(page);Note(lib.Issue??"Библиотека обновлена");}
+ void Refresh(){ClearImages();lib.Scan();Go(page);Note(lib.Issue??"Библиотека обновлена");}
  public Shift(bool preview=false){
   testing=preview;
   if(p.Controller==null)p.Controller=new ControllerOptions();

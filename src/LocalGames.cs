@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -146,7 +146,7 @@ partial class Shift {
         var chooseArt=Keyed(Btn(preview,()=>{
             var pick=new OpenFileDialog{Title="Обложка игры",Filter="Изображения|*.jpg;*.jpeg;*.png;*.bmp"};
             if(pick.ShowDialog(this)!=true)return;
-            images.Clear();
+            ClearImages();
             if(Img(pick.FileName,480)==null){Note("Не удалось открыть изображение");return;}
             cover=pick.FileName;redraw();
         },158,91),"cover");
@@ -217,7 +217,7 @@ partial class Shift {
         });
     }
     void ShowLocal(Game g,string message){
-        images.Clear();CloseSheet();
+        ClearImages();CloseSheet();
         collection=null;source=find=filter="";searching=false;search.Clear();
         page=0;cur=g;p.Selection=g.Id;
         Render();Note(g.State==PlayState.Ready?message:g.Status);Save();

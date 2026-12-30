@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -70,7 +70,13 @@ partial class Shift {
             Check(new Typeface(f,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal).TryGetGlyphTypeface(out t)
                 &&t.CharacterToGlyphMap.ContainsKey((int)'Я')&&t.FontUri.ToString().StartsWith("pack:"),f.Source);
         }
-        Go(0);Click("add-game");Capture("add");
+        Go(0);
+        var monitor=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).Bounds;
+        var dpi=VisualTreeHelper.GetDpi(this);
+        Click("fullscreen");UpdateLayout();
+        Check(full&&Math.Abs(ActualWidth*dpi.DpiScaleX-monitor.Width)<2&&Math.Abs(ActualHeight*dpi.DpiScaleY-monitor.Height)<2,"Fullscreen covers the monitor");
+        Click("fullscreen");Check(!full&&WindowState==WindowState.Normal,"Restore normal window");
+        Click("add-game");Capture("add");
         Cancel();Check(!modal&&lib.Games.Count==0,"Add dialog can be cancelled");
         Settings();Click("settings2");
         bool enabled=options.Enabled;options.Enabled=false;ReadControllers();options.Enabled=enabled;lastButtons=0;
@@ -110,6 +116,9 @@ partial class Shift {
         Check(suggestions.Matches.Count==1&&suggestions.Current==first,"Both highlighted tags");
         Click("or");Check(suggestions.Matches.Count==2,"Any highlighted tag");
         var previous=suggestions.Current;NextPick();Check(previous!=suggestions.Current,"No shuffle repeat");
+        Click("mode1");Check(suggestions.Current==first,"Least recent first");
+        Click("mode2");var lastPick=suggestions.Current;NextPick();Check(suggestions.Current!=lastPick,"Random without repeats");
+        Click("mode0");Check(draft.Strategy==0&&suggestions.Current==first,"Personal ranking favors favorites");
         Click("view");Check(shown.Count==2&&collection!=null,"Presentation of picks");Cancel();
         Similar(first);Check(suggestions.Current!=first,"Similar game excludes source");Cancel();
         Settings();Click("settings2");
@@ -135,6 +144,7 @@ partial class Shift {
         Settings();Click("settings2");Click("pad-reset");
         Check(options.Device==0&&!options.SwapConfirm&&options.Stick==0&&options.Repeat==125,"Independent controller reset");
         Cancel();usingPad=false;Go(0);
+        Check(pixelBytes<=CacheLimit&&imageIndex.Count==images.Count,"Bounded image cache");
         var empty=lib.Games[1];empty.E.Hidden=true;var q=new PlayFilter();
         Check(!q.Includes(empty),"Hidden game excluded");
     }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -13,7 +13,8 @@ partial class Shift {
     readonly PickDeck suggestions = new PickDeck();
     PlayFilter draft,collection;
     bool pickerOpen;
-    Grid picksHost,posterHost;
+    Grid picksHost,posterHost,previousStage;
+    string previousGame;
     Border pickWindow;
     ScrollViewer tagScroll;
     double pickWidth,pickHeight;
@@ -24,7 +25,8 @@ partial class Shift {
         pickerOpen=false;
         draft=null;
         pickWindow=null;
-        picksHost=posterHost=null;
+        picksHost=posterHost=previousStage=null;
+        previousGame=null;
         tagScroll=null;
     }
     void PickerButton(StackPanel right){
@@ -117,7 +119,7 @@ partial class Shift {
     void DrawPicker(string focus,Game avoid,bool shuffle=true){
         if(!pickerOpen)return;
         double offset=tagScroll==null?0:tagScroll.VerticalOffset;
-        if(shuffle)suggestions.Reset(lib.Games,draft,avoid);
+        if(shuffle)suggestions.Reset(lib.Games,draft,draft.Strategy==1?null:avoid);
         if(suggestions.Current!=null)lastSuggestion=suggestions.Current.Id;
         modalBody.Children.Clear();
         double col=Math.Floor((pickWidth-84)/2);
@@ -127,7 +129,17 @@ partial class Shift {
         Put(title,Glyph(0xf074,22,shadeAccent),0,1,13,0,H.Center,V.Center);
         var seed=lib.Games.FirstOrDefault(x=>x.Id==draft.Exclude);
         Put(title,TitleText(seed==null?"Во что сыграть?":"Похожие игры",21,true));
-        if(seed!=null)Put(title,T(seed.Name,15,muted,600),16,2).MaxWidth=390;
+        if(seed!=null)title.ToolTip=seed.Name;
+        var strategies=Put(header,Row(),0,0,50,0,H.Right,V.Center);
+        string[] labelsForMode={"По вкусу","Давно не играл","Случайно"};
+        string[] tips={"По тегам, избранному и времени в играх","Сначала игры с самой давней датой запуска","Перемешать все совпадения"};
+        for(int i=0;i<3;i++){
+            int mode=i;string id="mode"+i;
+            bool active=draft.Strategy==i;
+            var button=Btn(T(labelsForMode[i],13.5,active?shadeAccent:muted,650),
+                ()=>ChangePick(id,()=>draft.Strategy=mode),i==1?130:96,35,active?Tint:"#0EFFFFFF",10,tips[i]);
+            Put(strategies,Keyed(button,id),6);
+        }
         Put(header,Icon("\uE711","Закрыть",CloseSheet,34,14,muted,"#10FFFFFF"),0,0,0,0,H.Right,V.Center);
         picksHost=Put(modalBody,new Grid{Height=contentH},28,0,28,26);
         var left=Put(picksHost,new Grid{Width=col},0,0,0,0,H.Left);
@@ -199,7 +211,7 @@ partial class Shift {
                            ShowMatches,double.NaN,48,"#1CFFFFFF",11),"view");
         show.IsEnabled=total>0;show.Opacity=show.IsEnabled?1:.5;
         Put(left,show,0,0,0,0,H.Stretch,V.Bottom);
-        DrawSuggestion(false);
+        DrawSuggestion(shuffle&&previousStage!=null);
         modalBody.UpdateLayout();
         tagScroll.ScrollToVerticalOffset(focus.StartsWith("tag:")||!shuffle?offset:0);
         if(usingPad||InputManager.Current.MostRecentInputDevice is KeyboardDevice)SelectButton(focus);
@@ -209,7 +221,10 @@ partial class Shift {
     void DrawSuggestion(bool animate){
         var host=posterHost;
         var game=suggestions.Current;
+        var old=previousStage;
+        if(old!=null&&old.Parent is Panel)((Panel)old.Parent).Children.Remove(old);
         host.Children.Clear();
+        if(game==null){previousStage=null;previousGame=null;}
         if(game==null){
             var blank=Put(host,new Grid{Background=B("#87090B11")});
             ClipTo(blank,15);
@@ -235,7 +250,7 @@ partial class Shift {
         ClipTo(stage,15);
         stage.Background=B("#0A0C10");
         var art=Put(stage,new Grid{Height=pickHeight-305},0,0,0,0,H.Stretch,V.Top);
-        var img=Img(Artwork(game),820);
+        var img=Img(Artwork(game),768);
         if(img!=null)art.Background=PosterBrush(game,img);
         else {
             var alt=p.DynamicGameColor?game.accentSecondary:themeAccent;
@@ -252,10 +267,21 @@ partial class Shift {
         var platform=Pair(Brand(game.Platform,white,16),game.Platform,12,white,650,6);
         var badge=Put(stage,Box("#D30A0C10",9,platform),13,13,0,0,H.Left,V.Top);
         badge.Padding=M(10,6,10,6);
+        string reasonText=Reason(game);
+        var why=Put(stage,Box("#D30A0C10",9,T(reasonText,12,white,650)),0,13,13,0,H.Right,V.Top);
+        why.Padding=M(10,6,10,6);why.MaxWidth=217;
+        why.ToolTip=reasonText;
+        int n=suggestions.Matches.Count;
+        if(n>1){
+            var rail=Put(stage,new Grid{Height=3,Background=B("#16FFFFFF")},12,0,12,0,H.Stretch,V.Bottom);
+            double progress=(host.Width-24)*suggestions.Position/n;
+            var fill=Put(rail,Box(color,2),0,0,0,0,H.Left);fill.Width=progress;
+            if(animate&&Motion)fill.BeginAnimation(WidthProperty,Tween(Math.Max(0,progress-(host.Width-24)/n),progress,300));
+        }
         var info=Put(stage,new StackPanel(),19,0,18,19,H.Stretch,V.Bottom);
         var name=TitleText(game.Name,21,true);
         name.TextWrapping=TextWrapping.Wrap;name.MaxHeight=57;name.ToolTip=game.Name;
-        name.Effect=Glow("#000000",11,.87,2);
+        name.SnapsToDevicePixels=true;
         Put(info,name,0,0,0,9);
         bool ready=game.State==PlayState.Ready,check=game.State==PlayState.Check;
         var status=Put(info,Row(),0,0,0,8);
@@ -265,7 +291,22 @@ partial class Shift {
         string allTags=sorted.Length==0?PlayFilter.Untagged:string.Join("  ·  ",sorted);
         var tags=Put(info,T(allTags,13.5,muted,500));
         tags.ToolTip=allTags;
-        if(animate)Enter(stage,5);
+        if(animate&&Motion&&old!=null&&previousGame!=game.Id){
+            old.IsHitTestVisible=false;
+            host.Children.Insert(0,old);
+            var exit=new TranslateTransform();
+            old.RenderTransform=exit;
+            exit.BeginAnimation(TranslateTransform.XProperty,Tween(0,-29,235));
+            var fade=Tween(old.Opacity,0,235);
+            fade.Completed+=delegate{host.Children.Remove(old);};
+            old.BeginAnimation(OpacityProperty,fade);
+            var slide=new TranslateTransform();
+            stage.RenderTransform=slide;
+            slide.BeginAnimation(TranslateTransform.XProperty,Tween(44,0,315));
+            stage.BeginAnimation(OpacityProperty,Tween(.06,1,285));
+            Enter(info,12,45);
+        }
+        previousStage=stage;previousGame=game.Id;
         var row=Put(host,new Grid{Height=48},0,0,0,0,H.Stretch,V.Bottom);
         double size=Math.Floor((host.Width-12)/2);
         var action=Keyed(Btn(Pair(Glyph(check?0xf05a:ready?0xf04b:0xf019,15,fg),check?"Свойства":ready?"Играть":"Установить",
@@ -279,6 +320,19 @@ partial class Shift {
             size,48,"#1CFFFFFF",11,usingPad?"Ещё вариант   "+FilterKey:"Ещё вариант   R"),"next");
         next.IsEnabled=suggestions.Matches.Count>1;next.Opacity=next.IsEnabled?1:.42;
         Put(row,next,0,0,0,0,H.Right);
+    }
+    string Reason(Game game){
+        if(draft.Strategy==1){
+            if(game.Recent<=0)return "Без истории запусков";
+            int days=(int)Math.Max(0,(Library.Now-game.Recent)/86400);
+            return days==0?"Играли сегодня":days==1?"Играли вчера":days+" дн. назад";
+        }
+        if(draft.Tags.Count>0)return "Теги  "+draft.Hits(game)+" из "+draft.Tags.Count;
+        if(draft.Strategy==2)return "Случайный выбор";
+        if(game.E.Star)return "Из избранного";
+        if(game.Recent<=0)return "Без истории запусков";
+        if((Library.Now-game.Recent)/86400>14)return "Давно не играли";
+        return "Из недавних";
     }
     void NextPick(){
         if(!pickerOpen||suggestions.Matches.Count<2)return;

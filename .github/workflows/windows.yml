@@ -30,3 +30,30 @@ jobs:
             bin/Shift.exe
             bin/SHA256SUMS.txt
             assets/notices.txt
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.0' && github.repository == 'kir228rst/shift-1.0'
+    needs: windows-x64
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify binaries and publish shift 1.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name SHIFT-windows-x64
+          cd bin
+          sha256sum --check SHA256SUMS.txt
+          gh release create v1.0 SHIFT-1.0-Setup-x64.exe Shift.exe SHA256SUMS.txt \
+            --verify-tag --title 'shift 1.0' \
+            --notes 'Игровой лаунчер для Windows 10 и 11 x64. Требуется .NET Framework 4.8.
+
+          **SHIFT-1.0-Setup-x64.exe** — установщик для текущего пользователя.
+          **Shift.exe** — портативная версия. Оба файла без цифровой подписи. Контрольные суммы находятся в SHA256SUMS.txt.
+
+          Steam, Epic Games и локальные EXE или LNK. Подбор игр по тегам и истории, динамические палитры и управление с геймпада. Нажмите F11 для полного экрана, Insert для добавления и R для подбора игр.'

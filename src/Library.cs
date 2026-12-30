@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -22,7 +22,10 @@ public class Prefs {
 }
 public class Game {
  public string Id,Name,Platform,Target,Folder,Poster,Wide,Banner,Icon,Logo;
- public string accentColor,accentSecondary;
+ // Delay cover analysis until the game first becomes visible.
+ string primaryColor,secondaryColor;
+ public string accentColor{get{if(primaryColor==null)GamePalette.Set(this);return primaryColor;}set{primaryColor=value;}}
+ public string accentSecondary{get{if(secondaryColor==null)GamePalette.Set(this);return secondaryColor;}set{secondaryColor=value;}}
  public PlayState State;
  public string Manifest,Status;
  public bool Tool; public bool Installed=true; public string Genres="";
@@ -95,7 +98,6 @@ public partial class Library {
    }
   }
   Availability.Check(g);
-  GamePalette.Set(g);
   Games.Add(g);
  }
  public Game Add(string path,bool restore=true){

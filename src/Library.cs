@@ -15,17 +15,18 @@ public class Entry {
 public class Prefs {
  public List<Entry> Items=new List<Entry>();
  public bool Minimize=true,List,ShowTools=true;
- public bool DynamicGameColor=true;
+ public bool DynamicGameColor=true,AutoUpdate=true;
  public ControllerOptions Controller=new ControllerOptions();
  public bool Motion=true,Updated,GridMode; public int Preset,Scale=1,Blur=28; public string Custom; public bool ShowTime=true; public int Sort,Color; public bool Portrait;
  public string Selection; public List<string> Extra=new List<string>();
 }
 public class Game {
  public string Id,Name,Platform,Target,Folder,Poster,Wide,Banner,Icon,Logo;
- // Delay cover analysis until the game first becomes visible.
+ // Seed the color immediately. Decode local art only when queued by the gallery.
  string primaryColor,secondaryColor;
- public string accentColor{get{if(primaryColor==null)GamePalette.Set(this);return primaryColor;}set{primaryColor=value;}}
- public string accentSecondary{get{if(secondaryColor==null)GamePalette.Set(this);return secondaryColor;}set{secondaryColor=value;}}
+ public bool PendingPalette;
+ public string accentColor{get{if(primaryColor==null)GamePalette.Set(this,false);return primaryColor;}set{primaryColor=value;}}
+ public string accentSecondary{get{if(secondaryColor==null)GamePalette.Set(this,false);return secondaryColor;}set{secondaryColor=value;}}
  public PlayState State;
  public string Manifest,Status;
  public bool Tool; public bool Installed=true; public string Genres="";
@@ -98,6 +99,7 @@ public partial class Library {
    }
   }
   Availability.Check(g);
+  GamePalette.Set(g,false);
   Games.Add(g);
  }
  public Game Add(string path,bool restore=true){
@@ -305,7 +307,8 @@ internal static class GamePalette {
    }
   }catch(IOException){}catch(NotSupportedException){}catch(ArgumentException){}catch(Exception){}
  }
- public static void Set(Game game){
+ public static void Set(Game game,bool analyze=true){
+  game.PendingPalette=false;
   switch(game.Id){
    case "steam:730":Pair(game,"#FF6B00","#FFB142");return;
    case "steam:1030830":Pair(game,"#D92B2B","#E8955E");return;
@@ -320,7 +323,8 @@ internal static class GamePalette {
    Pair(game,"#38BDF8","#A855F7");return;
   }
   double[] scores=new double[36],saturation=new double[36],brightness=new double[36],tilt=new double[36];
-  Sample(File.Exists(game.E.Cover)?game.E.Cover:game.Wide??game.Banner??game.Poster,scores,saturation,brightness,tilt);
+  game.PendingPalette=!analyze;
+  if(analyze)Sample(File.Exists(game.E.Cover)?game.E.Cover:game.Wide??game.Banner??game.Poster,scores,saturation,brightness,tilt);
   int first=Array.IndexOf(scores,scores.Max());
   if(scores[first]==0){
    int seed=11;foreach(char ch in game.Id)seed=(seed*31+ch)%359;

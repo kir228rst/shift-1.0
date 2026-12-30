@@ -60,7 +60,37 @@ partial class Shift {
         HandleInput(new GamepadState(),DateTime.UtcNow);
         UpdateLayout();
     }
+    static void CheckUpdates(){
+        var v=ReleaseInfo.RunningVersion;
+        string tag="v"+VersionLabel(v);
+        string digest;
+        using(var file=File.OpenRead(ReleaseInfo.Executable))digest=ReleaseInfo.Hash(file);
+        var record=new {
+            draft=false,prerelease=false,tag_name=tag,
+            assets=new[]{new {name="Shift.exe",state="uploaded",digest="sha256:"+digest,
+                browser_download_url="https://github.com/"+ReleaseInfo.Repository+"/releases/download/"+tag+"/Shift.exe",
+                size=new FileInfo(ReleaseInfo.Executable).Length}}
+        };
+        var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(record);
+        var old=new Version(0,8,0,0);
+        Check(ReleaseInfo.Parse(json,v)==null&&ReleaseInfo.Parse(json,new Version(99,0,0,0))==null,"No reinstall or downgrade");
+        Check(ReleaseInfo.Parse(json.Replace("\"prerelease\":false","\"prerelease\":true"),old)==null,"No preview update");
+        Check(ReleaseInfo.Parse(json.Replace("\"draft\":false","\"draft\":true"),old)==null,"No draft update");
+        var update=ReleaseInfo.Parse(json,old);
+        Check(update.Version==v,"Release tag matches assembly");
+        update.Verify(ReleaseInfo.Executable);
+        bool denied=false;
+        try{ReleaseInfo.Parse(json.Replace("github.com","example.org"),old);}catch(InvalidDataException){denied=true;}
+        Check(denied,"Reject untrusted download source");
+        denied=false;update.Digest=new string('0',64);
+        try{update.Verify(ReleaseInfo.Executable);}catch(InvalidDataException){denied=true;}
+        Check(denied,"Reject wrong digest");
+        denied=false;update.Digest=digest;update.Version=old;
+        try{update.Verify(ReleaseInfo.Executable);}catch(InvalidDataException){denied=true;}
+        Check(denied,"Reject wrong binary version");
+    }
     public void Verify(){
+        CheckUpdates();
         Check(lib.Games.Count==0&&p.Controller.Enabled,"Isolated profile");
         File.WriteAllText(Library.Config,"<Prefs><Motion>false</Motion></Prefs>");
         var legacy=new Library().P;
@@ -78,6 +108,14 @@ partial class Shift {
         Click("fullscreen");Check(!full&&WindowState==WindowState.Normal,"Restore normal window");
         Click("add-game");Capture("add");
         Cancel();Check(!modal&&lib.Games.Count==0,"Add dialog can be cancelled");
+        Settings();Click("settings3");
+        Check(p.AutoUpdate&&((TextBlock)((Button)FindControl("update-now")).Content).Text=="Проверить и обновить","Update panel and default");
+        Capture("updates");
+        var toggle=ControlsOf(modalBody).OfType<Button>().First(btn=>btn.Content is Grid&&
+            ((Grid)btn.Content).Children.OfType<TextBlock>().Any(label=>label.Text=="Автообновление"));
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!p.AutoUpdate&&lib.Save()&&!new Library().P.AutoUpdate,"Auto-update switch persists");
+        p.AutoUpdate=true;Cancel();
         Settings();Click("settings2");
         bool enabled=options.Enabled;options.Enabled=false;ReadControllers();options.Enabled=enabled;lastButtons=0;
         Capture("controller");Cancel();Capture("library");

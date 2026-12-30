@@ -20,7 +20,12 @@ try {
     }
     & $Compiler /Qp "$PSScriptRoot\setup.iss"
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
-    $artifacts = 'bin\SHIFT-1.0-Setup-x64.exe', 'bin\Shift.exe'
+    $version = [Reflection.AssemblyName]::GetAssemblyName("$PSScriptRoot\bin\Shift.exe").Version
+    $label = if ($version.Build -eq 0) { $version.ToString(2) } else { $version.ToString(3) }
+    if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$label") {
+        throw 'Tag and assembly versions differ'
+    }
+    $artifacts = "bin\SHIFT-$label-Setup-x64.exe", 'bin\Shift.exe'
     $artifacts | ForEach-Object {
         $sum = Get-FileHash -LiteralPath $_ -Algorithm SHA256
         "$($sum.Hash)  $(Split-Path -Leaf $sum.Path)"

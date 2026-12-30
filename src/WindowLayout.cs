@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -75,6 +75,7 @@ partial class Shift {
         return pixels<=360?512:pixels<=560?768:1024;
     }
     void ClearImages(){
+        generation++;artworkQueue.Clear();sceneTicket++;scene=null;
         images.Clear();recentImages.Clear();imageIndex.Clear();pixelBytes=0;
     }
     void Touch(string key){

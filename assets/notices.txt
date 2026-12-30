@@ -1,4 +1,4 @@
-SHIFT 1.0   •   Шрифты интерфейса
+﻿SHIFT   •   Шрифты интерфейса
 
 Manrope 400, 500, 600, 700
 https://fonts.google.com/specimen/Manrope

@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using H=System.Windows.HorizontalAlignment;
 using V=System.Windows.VerticalAlignment;
 
@@ -250,9 +251,15 @@ partial class Shift {
         ClipTo(stage,15);
         stage.Background=B("#0A0C10");
         var art=Put(stage,new Grid{Height=pickHeight-305},0,0,0,0,H.Stretch,V.Top);
-        var img=Img(Artwork(game),768);
-        if(img!=null)art.Background=PosterBrush(game,img);
-        else {
+        var file=Artwork(game);
+        if(!string.IsNullOrEmpty(file)){
+            art.Background=Fade(color,back,.8,1);
+            BitmapSource preview;
+            if(images.TryGetValue(ImageKey(file,CardPixels(),false),out preview))art.Background=PosterBrush(game,preview);
+            RequestArt(file,768,0,()=>pickerOpen&&previousStage==stage,img=>{
+                if(img!=null)art.Background=PosterBrush(game,img);
+            },false,game);
+        }else {
             var alt=p.DynamicGameColor?game.accentSecondary:themeAccent;
             art.Background=Fade(color,alt,1,.62);
             var icon=Img(game.Icon,80,true);

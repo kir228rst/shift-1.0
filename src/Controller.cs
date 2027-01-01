@@ -85,6 +85,7 @@ partial class Shift {
             }
         }catch(DllNotFoundException){apiMissing=true;}
         catch(EntryPointNotFoundException){apiMissing=true;}
+        if(slot==0)RestorePointer();
         activeDevice=slot;
         string status=apiMissing?"XInput недоступен":slot>0?"Подключён контроллер "+slot:
             options.Device==0?"Геймпад не подключён":"Контроллер "+options.Device+" не подключён";
@@ -110,6 +111,7 @@ partial class Shift {
         if((edge&15)!=0)repeatAt=now.AddMilliseconds(360);
         else if((bits&15)!=0&&now>=repeatAt){edge|=bits&15;repeatAt=now.AddMilliseconds(options.Repeat);}
         if(edge==0)return;
+        HidePadPointer();
         if(!usingPad){usingPad=true;Footer();Heading();}
         foreach(int mask in PadMasks)if((edge&mask)!=0){Command(options.Remap(mask));break;}
     }
@@ -137,7 +139,7 @@ partial class Shift {
     }
     void PadChange(string id,Action update){
         update();options.Normalize();
-        if(!options.Enabled)usingPad=false;
+        if(!options.Enabled){usingPad=false;RestorePointer();}
         Save();Footer();Heading();Preferences();
         modalBody.UpdateLayout();
         var btn=ControlsOf(modalBody).FirstOrDefault(c=>c.Uid==id);

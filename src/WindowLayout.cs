@@ -44,7 +44,7 @@ partial class Shift {
     }
     void RestoreWindow(){
         if(cinema){cinema=false;usingPad=returnPad;actionFocus=-1;}
-        full=false;
+        RestorePointer();full=false;
         WindowState=WindowState.Normal;ResizeMode=ResizeMode.CanResize;
         WindowChrome.SetWindowChrome(this,savedChrome);
         MinWidth=874;MinHeight=558;

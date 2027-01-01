@@ -22,7 +22,7 @@ using Shape=System.Windows.Shapes.Path;
 [assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly:System.Reflection.AssemblyTitle("Shift")]
 [assembly:System.Reflection.AssemblyDescription("Shift • Игровая библиотека")]
-[assembly:System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.4.0.0")]
 partial class Shift:Window {
  const string white="#F5F7FA",muted="#CCD0D8",dim="#9AA2B1",panel="#FA151821",line="#24FFFFFF",clear="Transparent",back="#0D0F14",ink="#07080A",card="#151821",hover="#1D212E",glass="#B812151D";
  static string[] colors={"#FF6A00","#FFB526","#27DDF5","#FA3552","#2EDEA0","#ECEFF5"};
@@ -738,6 +738,7 @@ partial class Shift:Window {
   var badge=Put(box,Box("#DB0D0F14",12,T("",11,shadeAccent,650)),12,12,0,0,H.Left,V.Top);
   badge.Padding=M(10,5,10,5);tile.Badge=badge;
   box.MouseMove+=(s,e)=>{
+   if(padCursorHidden)return;
    var loc=e.GetPosition(root);
    if(Math.Abs(loc.X-mouseAt.X)+Math.Abs(loc.Y-mouseAt.Y)<1||modal)return;mouseAt=loc;
    if(usingPad){usingPad=false;Footer();Heading();}
@@ -795,7 +796,7 @@ partial class Shift:Window {
   var st=Sheet("SHIFT");
   Option(st,"Добавить игру",()=>{CloseSheet();AddGames();},false,"\uE710");
   Keyed(Option(st,cinema?"Выйти из игрового режима":"Игровой режим   F10",ToggleMode,true,"\uE740"),"cinema");
-  if(cinema)Option(st,"Программы во время игры",SessionSettings);
+  Keyed(Option(st,"Программы во время игры",SessionSettings,false,"\uE71C"),"session-menu");
   ImportOption(st);
   Option(st,"Обновить библиотеку",()=>{CloseSheet();Refresh();},false,"\uE72C");
   Option(st,"Разделы и фильтры",FilterPanel,false,"\uE71C");
@@ -866,9 +867,10 @@ partial class Shift:Window {
   if(actionFocus>=0){actionFocus=(actionFocus+d+3)%3;Info();}else Move(d);
  }
  void Keys(object sender,KeyEventArgs e){
+  RestorePointer();
   if(usingPad){usingPad=false;Footer();Heading();}
   Key key=e.Key;
-  if(key==Key.F10&&!modal){if(!e.IsRepeat)ToggleMode();e.Handled=true;return;}
+  if((key==Key.F10||key==Key.System&&e.SystemKey==Key.F10)&&Keyboard.Modifiers==ModifierKeys.None){if(!e.IsRepeat)ScreenShortcut();e.Handled=true;return;}
   if(key==Key.F11||key==Key.System&&e.SystemKey==Key.Enter){if(!e.IsRepeat)Fullscreen();e.Handled=true;return;}
   if(key==Key.Escape){Cancel();e.Handled=true;return;}
   if(notesOpen){
@@ -1135,7 +1137,7 @@ partial class Shift:Window {
   if(!testing&&p.XboxSync)SyncXbox(false);
  }
  public Shift(bool preview=false){
-  testing=preview;InitArtwork();InitUpdates();InitStores();InitSessions();
+  testing=preview;InitArtwork();InitUpdates();InitStores();InitSessions();InitBigScreenInput();
   if(p.Controller==null)p.Controller=new ControllerOptions();
   p.Controller.Normalize();
   if(!p.Minimize)p.Economy=false;

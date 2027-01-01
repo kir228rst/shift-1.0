@@ -96,6 +96,38 @@ partial class Shift {
         try{update.Verify(ReleaseInfo.Executable);}catch(InvalidDataException){denied=true;}
         Check(denied,"Reject wrong binary version");
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+    static extern IntPtr SendTestKey(IntPtr window,int message,IntPtr key,IntPtr flags);
+    void VerifyScreenInput(){
+        var hwnd=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var f10=new IntPtr(0x79);
+        var game=new Game{Platform="Windows",Installed=true};
+        Check(!full&&!cinema&&OptimizeLaunch(game),"Standard window optimization");
+        Check(!OptimizeLaunch(new Game{Tool=true})&&!OptimizeLaunch(new Game{Installed=false}),"No cleanup on tools or installation");
+        p.SessionMode=2;Check(!OptimizeLaunch(game),"Off applies in windowed mode");p.SessionMode=0;
+        MainMenu();Click("session-menu");Check(FindControl("mode-app-0")!=null,"Program menu without F10");Cancel();
+        usingPad=false;
+        SendTestKey(hwnd,0x104,f10,new IntPtr(1));
+        Check(cinema&&full&&OptimizeLaunch(game),"System F10 enters gaming mode");
+        SendTestKey(hwnd,0x104,f10,new IntPtr(0x40000001));
+        Check(cinema&&full,"Holding F10 is ignored");
+        SendTestKey(hwnd,0x105,f10,new IntPtr(-1073741823));
+        Inject(8);
+        Check(padCursorHidden&&System.Windows.Input.Mouse.OverrideCursor==System.Windows.Input.Cursors.None,"Controller hides cursor");
+        Check(!MovedPointer(padCursorAt)&&padCursorHidden,"Synthetic movement ignored");
+        Check(MovedPointer(new System.Drawing.Point(padCursorAt.X+2,padCursorAt.Y))&&!padCursorHidden&&!usingPad,"Physical movement restores mouse");
+        Inject(4);
+        Check(padCursorHidden,"Controller hides pointer again");
+        SendTestKey(hwnd,0x100,f10,new IntPtr(1));
+        SendTestKey(hwnd,0x101,f10,new IntPtr(-1073741823));
+        Check(!cinema&&!full&&!padCursorHidden&&System.Windows.Input.Mouse.OverrideCursor==null,"Normal F10 exits and releases cursor");
+        Inject(8);Check(!padCursorHidden,"Windowed controller does not hide mouse");usingPad=false;
+        Settings();
+        SendTestKey(hwnd,0x104,f10,new IntPtr(1));
+        Check(modal&&full&&cinema,"F10 preserves open settings");
+        SendTestKey(hwnd,0x104,f10,new IntPtr(1));Cancel();
+        Check(!full&&!modal,"Settings and fullscreen exit normally");
+    }
     void VerifySession(){
         foreach(string name in new[]{"zapret-discord","winws","vpn","WireGuard","OpenVPN","Amnezia","Hiddify","Cloudflare WARP","sing-box","Tailscale","V2RayN","ProtonVPN","GoodbyeDPI","Happ"})
             Check(!OptionalApp(@"D:\Tools\"+name+".exe",null,null),"Protected "+name);
@@ -258,6 +290,7 @@ partial class Shift {
         Settings();Click("settings2");Click("pad-reset");
         Check(options.Device==0&&!options.SwapConfirm&&options.Stick==0&&options.Repeat==125,"Independent controller reset");
         Cancel();usingPad=false;Go(0);
+        VerifyScreenInput();
         p.GridMode=true;ToggleMode();Check(cinema&&full&&!GridView,"Console mode overrides grid");
         ToggleMode();Check(!cinema&&!full&&GridView,"Exit console mode restores grid");
         p.GridMode=false;Go(0);var startGame=cur;

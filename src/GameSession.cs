@@ -59,7 +59,7 @@ partial class Shift {
             var b=Put(row,Keyed(Btn(label,()=>{mode=n;refresh();},166,40,hover),"mode-app-"+n),0,0,8);
             labels.Add(()=>{b.Background=B(mode==n?Tint:hover);label.Foreground=B(mode==n?shadeAccent:white);});
         }
-        StoreText(st,"В режиме F10 SHIFT дождётся игры, попросит выбранные программы закрыться и откроет их после выхода. Автовыбор учитывает только знакомые свёрнутые приложения от 64 МБ. Zapret и VPN исключены.");
+        StoreText(st,"При запуске из SHIFT в любом режиме лаунчер дождётся игры, попросит выбранные программы закрыться и откроет их после выхода. Автовыбор учитывает только знакомые свёрнутые приложения от 64 МБ. Zapret и VPN исключены.");
         StoreText(st,"Нажмите на программу, чтобы изменить правило. Сохраните работу заранее. Содержимое окон и документы могут не восстановиться.");
         EditorButtons(st,"Сохранить",()=>{
             p.SessionMode=mode;p.CloseApps=selected.ToList();p.KeepApps=keep.ToList();Save();CloseSheet();Note("Программы во время игры  ·  "+names[mode]);

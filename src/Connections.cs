@@ -131,10 +131,13 @@ partial class Shift {
     }
     void ToggleMode(){
         if(modal)CloseSheet();
+        SwitchBigScreen();
+    }
+    void SwitchBigScreen(){
         if(cinema){Fullscreen();return;}
         if(!full)Fullscreen();
         if(!full)return;
-        returnPad=usingPad;cinema=true;usingPad=p.Controller.Enabled;actionFocus=-1;LayoutAll();
+        returnPad=usingPad;cinema=true;if(returnPad)HidePadPointer();usingPad=p.Controller.Enabled;actionFocus=-1;LayoutAll();
         Note(p.AutoApps?"Игровой режим   ·   Автовыбор программ включён   ·   F1":"Игровой режим   ·   Start или F1 открывает меню");
     }
     bool GridView{get{return !cinema&&p.GridMode;}}

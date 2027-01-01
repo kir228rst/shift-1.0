@@ -90,9 +90,12 @@ partial class Shift {
             sessions.Clear();RestoreApps();
         };
     }
+    bool OptimizeLaunch(Game game){
+        return game.Installed&&!game.Tool&&p.SessionMode!=2&&(p.AutoApps||p.CloseApps.Count!=0);
+    }
     void WatchGame(Game game,Process launched,string directPath=null){
         bool direct=game.Platform=="Windows"||game.Platform=="PlayStation";
-        if(!cinema||testing||game.Tool||p.SessionMode==2||(!p.AutoApps&&p.CloseApps.Count==0)
+        if(testing||!OptimizeLaunch(game)
             ||(direct&&launched==null)){
             if(launched!=null)launched.Dispose();return;
         }
@@ -118,9 +121,9 @@ partial class Shift {
                     item.Misses=0;
                     if(!item.Confirmed&&++item.Hits>=2){
                         item.Confirmed=true;
-                        if(sessions.Count(s=>s.Confirmed)==1&&cinema){
+                        if(sessions.Count(s=>s.Confirmed)==1&&p.SessionMode!=2){
                             var apps=await Task.Run(()=>RunningApps(null,false).ToArray());
-                            if(sessions.Contains(item)&&cinema&&p.SessionMode!=2)FreeApps(item,apps);
+                            if(sessions.Contains(item)&&p.SessionMode!=2)FreeApps(item,apps);
                         }
                     }
                     continue;

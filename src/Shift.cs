@@ -22,7 +22,7 @@ using Shape=System.Windows.Shapes.Path;
 [assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly:System.Reflection.AssemblyTitle("Shift")]
 [assembly:System.Reflection.AssemblyDescription("Shift • Игровая библиотека")]
-[assembly:System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.5.0.0")]
 partial class Shift:Window {
  const string white="#F5F7FA",muted="#CCD0D8",dim="#9AA2B1",panel="#FA151821",line="#24FFFFFF",clear="Transparent",back="#0D0F14",ink="#07080A",card="#151821",hover="#1D212E",glass="#B812151D";
  static string[] colors={"#FF6A00","#FFB526","#27DDF5","#FA3552","#2EDEA0","#ECEFF5"};
@@ -239,7 +239,7 @@ partial class Shift:Window {
     var b=new BitmapImage();b.BeginInit();b.CacheOption=BitmapCacheOption.OnLoad;b.UriSource=new Uri(Path.GetFullPath(path));b.EndInit();output=b;
    }
    output.Freeze();marks[path]=output;return output;
-  }catch{return null;}
+  }catch{marks[path]=null;return null;}
  }
  static FrameworkElement I(string code,double size=16,string c=white){
   if(code=="\uE713"||code=="\uE740"){
@@ -458,19 +458,23 @@ partial class Shift:Window {
   Cross(sky,layer,force);Cross(feature,right,force);
  }
  static string Total(int n){return n+" "+(n%100>=11&&n%100<=14?"игр":n%10==1?"игра":n%10>=2&&n%10<=4?"игры":"игр");}
- void Hint(StackPanel a,string key,string text,Action act){
+ TextBlock actionHint;
+ string LaunchHint(){return cur==null?"Выбор":usingPad||cur.State==PlayState.Check?ActionName(cur):cur.Installed?"Запуск":"Установка";}
+ TextBlock Hint(StackPanel a,string key,string text,Action act){
   var group=Row();var txt=T(key,13,white,600);txt.HorizontalAlignment=H.Center;
   var cap=Put(group,Box("#1CFFFFFF",6,txt),0,0,8,0,H.Left,V.Center);cap.Padding=M(6,2,6,3);cap.MinWidth=25;
-  Put(group,T(text,width<1050?13:14,muted,450));
+  var caption=Put(group,T(text,width<1050?13:14,muted,450));
   Put(a,Btn(group,act,double.NaN,35),0,0,width<1050?14:26,0,H.Left,V.Center);
+  return caption;
  }
  void Footer(){
+  actionHint=null;
   foot.Children.Clear();var left=Put(foot,Row(),margin,0,0,0,H.Left,V.Center);
   if(usingPad){
-   Hint(left,ConfirmKey,cur==null?"Выбор":ActionName(cur),Confirm);Hint(left,SearchKey,"Поиск",()=>Search(true));Hint(left,"LB  RB","Вкладки",()=>SwitchTab(1));Hint(left,FilterKey,"Фильтры",FilterPanel);Hint(left,"Start","Меню",MainMenu);
+   actionHint=Hint(left,ConfirmKey,LaunchHint(),Confirm);Hint(left,SearchKey,"Поиск",()=>Search(true));Hint(left,"LB  RB","Вкладки",()=>SwitchTab(1));Hint(left,FilterKey,"Фильтры",FilterPanel);Hint(left,"Start","Меню",MainMenu);
   }else{
    Hint(left,"←  →","Выбор игры",()=>Move(1));
-   if(cur!=null)Hint(left,"Enter",cur.State==PlayState.Check?ActionName(cur):cur.Installed?"Запуск":"Установка",Confirm);
+   if(cur!=null)actionHint=Hint(left,"Enter",LaunchHint(),Confirm);
    Hint(left,"/","Поиск",()=>Search(true));Hint(left,"Esc","Назад",Cancel);
    if(width>=970)Hint(left,"F11",full?"В окно":"На весь экран",Fullscreen);
   }
@@ -565,11 +569,10 @@ partial class Shift:Window {
   if(k<0||k>=shown.Count||modal)return;
   if(k==index)return;
   long now=Stopwatch.GetTimestamp();
-  rapid=lastMove!=0&&(now-lastMove)<Stopwatch.Frequency*.145;
+  rapid=lastMove!=0&&(now-lastMove)<Stopwatch.Frequency*(usingPad?Math.Max(170,options.Repeat+50):150)/1000d;
   lastMove=now;
-  bool updateFoot=cur==null||cur.State!=shown[k].State||cur.Tool!=shown[k].Tool;
   index=k;cur=shown[k];p.Selection=cur.Id;actionFocus=-1;
-  ShowScene();Catalog(false,center);if(updateFoot)Footer();
+  ShowScene();Catalog(false,center);if(actionHint!=null)actionHint.Text=LaunchHint();
  }
  TextBlock pageCounter;
  Button previousCard,nextCard;
@@ -600,46 +603,95 @@ partial class Shift:Window {
    previousCard=prev;nextCard=next;UpdateHeading();
   }
  }
- void Info(){
-  summary.Children.Clear();summary.Visibility=GridView||cur==null?Visibility.Hidden:Visibility.Visible;
-  if(cur==null||GridView)return;
-  var g=cur;bool small=height<675;
+ // Keep the text, buttons and effects in the visual tree while the carousel moves.
+ sealed class SelectionInfo {
+  internal StackPanel Platform,Actions;
+  internal TextBlock Name,History;
+  internal StackPanel[] Fields=new StackPanel[4];
+  internal Button Play,Star;
+  internal bool Small,Narrow;
+  internal double Width;
+  internal string Client,Action,Availability;
+  internal bool? Favorite,Installed;
+ }
+ SelectionInfo infoView;
+ SelectionInfo CreateSelectionInfo(){
+  var ui=new SelectionInfo{Small=height<675,Narrow=width<1150,Width=width};
+  summary.Children.Clear();
   var wrap=Put(summary,new StackPanel(),0,0,0,0,H.Left,V.Center);
-  var platform=Put(wrap,Row(),1,0,0,small?5:11);
-  Put(platform,Brand(g.Platform,white,20),0,0,9,0,H.Left,V.Center);
-  Put(platform,T(g.Platform,15,white,550));
-  if(!g.Installed&&g.Platform=="Steam"&&width>1100)Put(platform,T("Из истории запусков",14,dim),16,0,0,0,H.Left,V.Center);
-  double sz=Math.Min(48,Math.Max(28,width*.035));
-  var title=TitleText(g.Name,sz,true);
-  title.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-  double limit=width*.65;
-  if(title.DesiredSize.Width>limit)title.FontSize=Math.Max(22,Math.Floor(sz*limit/title.DesiredSize.Width));
-  title.MaxWidth=limit;title.Height=Math.Ceiling(sz*1.34);title.ToolTip=g.Name;
-  Put(wrap,title,-2,0,0,small?8:15,H.Left);
-  var meta=Put(wrap,Row(),1,0,0,small?17:28);
-  Action<FrameworkElement,string> pair=(icon,txt)=>{
-   var item=Put(meta,Pair(icon,txt,width<1150?13:15,muted,500,9),0,0,width<1150?18:26,0,H.Left,V.Center);
-   ((TextBlock)item.Children[1]).MaxWidth=width*.205;
-  };
-  if(!g.Tool)pair(Glyph(0xf02b,16,dim),Primary(g));
-  if(g.Minutes>0)pair(Glyph(0xf017,16,dim),g.Time.Trim());
-  if(g.Recent>0)pair(Glyph(0xf1da,16,dim),Library.Since(g.Recent));
-  pair(Glyph(g.State==PlayState.Check?0xf06a:g.Installed?0xf058:0xf019,16,dim),g.State==PlayState.Check?g.Status:g.Installed?"Установлено":"Не установлено");
-  var actions=Put(wrap,Row());
-  var primary=Btn(Pair(Glyph(g.Installed?0xf04b:0xf019,16,Contrast),ActionName(g).ToUpperInvariant(),15,Contrast,700,12),()=>Launch(g),g.Installed?156:200,48,accent,10);
-  primary.Background=live;primary.Effect=LiveGlow(26,.33,7);
-  var label=(StackPanel)primary.Content;
-  ((Shape)label.Children[0]).Fill=onLive;
-  ((TextBlock)label.Children[1]).Foreground=onLive;
-  var second=Btn(Pair(I(g.E.Star?"\uE735":"\uE734",18,g.E.Star?shadeAccent:white),g.E.Star?"В избранном":"В избранное",15,white,550,10),()=>Star(g),184,48,"#26FFFFFF",10);
-  if(g.E.Star)((Shape)((StackPanel)second.Content).Children[0]).Fill=readable;
-  var more=Btn(Pair(I("\uE712",18,white),"Действия",15,white,550,10),()=>Details(g),151,48,"#26FFFFFF",10);
-  int k=0;
-  foreach(var btn in new[]{primary,second,more}){
-   Put(actions,btn,0,0,13);
-   if(actionFocus==k++){btn.BorderThickness=new Thickness(2);btn.BorderBrush=B(white);}
+  ui.Platform=Put(wrap,Row(),1,0,0,ui.Small?5:11);
+  ui.Name=Put(wrap,TitleText("",28,true),-2,0,0,ui.Small?8:15,H.Left);
+  var meta=Put(wrap,Row(),1,0,0,ui.Small?17:28);
+  int[] glyphs={0xf02b,0xf017,0xf1da,0xf058};
+  for(int n=0;n<glyphs.Length;n++){
+   var field=Put(meta,Pair(Glyph(glyphs[n],16,dim),"",ui.Narrow?13:15,muted,500,9),0,0,ui.Narrow?18:26,0,H.Left,V.Center);
+   ((TextBlock)field.Children[1]).MaxWidth=width*.205;
+   ui.Fields[n]=field;
   }
-  if(actionFocus<0&&!searching&&!settingsOpen&&!sizing&&!rapid)Enter(title,4);
+  ui.Actions=Put(wrap,Row());
+  ui.Play=Put(ui.Actions,Btn(null,()=>Launch(cur),156,48,accent,10),0,0,13);
+  ui.Play.Background=live;ui.Play.Effect=LiveGlow(26,.33,7);
+  ui.Star=Put(ui.Actions,Btn(null,()=>Star(cur),184,48,"#26FFFFFF",10),0,0,13);
+  Put(ui.Actions,Btn(Pair(I("\uE712",18,white),"Действия",15,white,550,10),()=>{if(cur!=null)Details(cur);},151,48,"#26FFFFFF",10),0,0,13);
+  foreach(Button b in ui.Actions.Children)b.BorderBrush=B(white);
+  return ui;
+ }
+ static void SetInfoField(StackPanel field,string value){
+  field.Visibility=string.IsNullOrEmpty(value)?Visibility.Collapsed:Visibility.Visible;
+  ((TextBlock)field.Children[1]).Text=value??"";
+ }
+ void Info(){
+  summary.Visibility=GridView||cur==null?Visibility.Hidden:Visibility.Visible;
+  if(cur==null||GridView){summary.Children.Clear();infoView=null;return;}
+  if(infoView==null||infoView.Width!=width||infoView.Small!=(height<675))infoView=CreateSelectionInfo();
+  var ui=infoView;
+  var g=cur;
+  if(ui.Client!=g.Platform){
+   ui.Platform.Children.Clear();ui.Client=g.Platform;
+   Put(ui.Platform,Brand(g.Platform,white,20),0,0,9,0,H.Left,V.Center);
+   Put(ui.Platform,T(g.Platform,15,white,550));
+   ui.History=Put(ui.Platform,T("Из истории запусков",14,dim),16,0,0,0,H.Left,V.Center);
+  }
+  ui.History.Visibility=!g.Installed&&g.Platform=="Steam"&&width>1100?Visibility.Visible:Visibility.Collapsed;
+  var title=ui.Name;
+  if(title.Text!=g.Name){
+   title.BeginAnimation(OpacityProperty,null);title.Opacity=1;title.RenderTransform=Transform.Identity;
+   title.Text=g.Name;title.ToolTip=g.Name;
+   double sz=Math.Min(48,Math.Max(28,width*.035)),limit=width*.65;
+   title.FontSize=sz;title.MaxWidth=double.PositiveInfinity;title.Height=Math.Ceiling(sz*1.34);
+   title.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+   if(title.DesiredSize.Width>limit)title.FontSize=Math.Max(22,Math.Floor(sz*limit/title.DesiredSize.Width));
+   title.MaxWidth=limit;
+   if(actionFocus<0&&!searching&&!settingsOpen&&!sizing&&!rapid)Enter(title,4);
+  }
+  SetInfoField(ui.Fields[0],g.Tool?null:Primary(g));
+  SetInfoField(ui.Fields[1],g.Minutes>0?g.Time.Trim():null);
+  SetInfoField(ui.Fields[2],g.Recent>0?Library.Since(g.Recent):null);
+  string status=g.State==PlayState.Check?g.Status:g.Installed?"Установлено":"Не установлено";
+  if(ui.Availability!=status){
+   ui.Availability=status;
+   var field=ui.Fields[3];field.Children.RemoveAt(0);
+   var symbol=Glyph(g.State==PlayState.Check?0xf06a:g.Installed?0xf058:0xf019,16,dim);
+   symbol.Margin=M(0,0,9,0);field.Children.Insert(0,symbol);
+   SetInfoField(field,status);
+  }
+  string action=ActionName(g);
+  if(ui.Action!=action||ui.Installed!=g.Installed){
+   ui.Action=action;ui.Installed=g.Installed;
+   ui.Play.Width=g.Installed?156:200;
+   var label=Pair(Glyph(g.Installed?0xf04b:0xf019,16,Contrast),action.ToUpperInvariant(),15,Contrast,700,12);
+   ((Shape)label.Children[0]).Fill=onLive;
+   ((TextBlock)label.Children[1]).Foreground=onLive;
+   ui.Play.Content=label;
+  }
+  if(ui.Favorite!=g.E.Star){
+   ui.Favorite=g.E.Star;
+   var label=Pair(I(g.E.Star?"\uE735":"\uE734",18,g.E.Star?shadeAccent:white),g.E.Star?"В избранном":"В избранное",15,white,550,10);
+   if(g.E.Star)((Shape)label.Children[0]).Fill=readable;
+   ui.Star.Content=label;
+  }
+  int k=0;
+  foreach(Button b in ui.Actions.Children)b.BorderThickness=new Thickness(actionFocus==k++?2:0);
  }
  void Catalog(bool reset,bool center=true){
   if(reset){lane.Children.Clear();tiles.Clear();anchor=0;track.BeginAnimation(TranslateTransform.XProperty,null);track.BeginAnimation(TranslateTransform.YProperty,null);track.X=track.Y=0;}
@@ -681,6 +733,10 @@ partial class Shift:Window {
    if(Math.Abs(from-dest)>delta)from=dest+Math.Sign(from-dest)*delta;
    if(grid)track.Y=dest;else track.X=dest;
    track.BeginAnimation(prop,Motion&&!reset?Tween(from,dest,rapid?128:235):null);
+  }
+  if(!reset&&Motion){
+   if(!settleCards.IsEnabled)RenderOptions.SetBitmapScalingMode(ribbon,BitmapScalingMode.Linear);
+   settleCards.Stop();settleCards.Start();
   }
   if(reset&&Motion&&!searching&&!sizing)Enter(ribbon,10);
  }

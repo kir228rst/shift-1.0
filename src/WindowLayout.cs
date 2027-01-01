@@ -43,6 +43,7 @@ partial class Shift {
         }finally{changingMode=false;}
     }
     void RestoreWindow(){
+        autoScreenActive=false;
         if(cinema){cinema=false;usingPad=returnPad;actionFocus=-1;}
         RestorePointer();full=false;
         WindowState=WindowState.Normal;ResizeMode=ResizeMode.CanResize;

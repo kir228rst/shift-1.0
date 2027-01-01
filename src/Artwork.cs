@@ -27,6 +27,11 @@ partial class Shift {
     bool pumpScheduled,artClosed;
     readonly DispatcherTimer sceneDelay=new DispatcherTimer(DispatcherPriority.Background);
     readonly DispatcherTimer warmDelay=new DispatcherTimer(DispatcherPriority.Background);
+    readonly DispatcherTimer settleCards=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(270)};
+    void SettleCards(){
+        settleCards.Stop();rapid=false;
+        ribbon.ClearValue(RenderOptions.BitmapScalingModeProperty);
+    }
     long lastMove;
     bool rapid;
     int sceneTicket;
@@ -142,6 +147,7 @@ partial class Shift {
         PumpArt();
     }
     void InitArtwork(){
+        settleCards.Tick+=delegate{SettleCards();};
         sceneDelay.Tick+=delegate{sceneDelay.Stop();LoadScene(false);};
         warmDelay.Interval=TimeSpan.FromMilliseconds(240);
         warmDelay.Tick+=delegate{
@@ -154,7 +160,7 @@ partial class Shift {
                 RequestArt(HeroFile(neighbor),HeroPixels(),4,()=>ticket==sceneTicket,ignore=>{},false,neighbor);
             }
         };
-        Closed+=delegate{coverCancel.Cancel();artClosed=true;sceneDelay.Stop();warmDelay.Stop();artworkQueue.Clear();};
+        Closed+=delegate{settleCards.Stop();coverCancel.Cancel();artClosed=true;sceneDelay.Stop();warmDelay.Stop();artworkQueue.Clear();};
     }
     static string HeroFile(Game g){return g==null?null:g.Banner??g.Wide??g.Art;}
     void ShowScene(bool force=false){
@@ -163,7 +169,7 @@ partial class Shift {
         scene=cur;sceneTicket++;
         sceneDelay.Stop();warmDelay.Stop();
         if(cur!=null&&!force&&Motion&&rapid&&sky.Children.Count!=0){
-            sceneDelay.Interval=TimeSpan.FromMilliseconds(85);sceneDelay.Start();
+            sceneDelay.Interval=TimeSpan.FromMilliseconds(usingPad?Math.Max(165,options.Repeat+45):150);sceneDelay.Start();
         }else LoadScene(force);
     }
     void LoadScene(bool force){

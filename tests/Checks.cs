@@ -98,6 +98,45 @@ partial class Shift {
     }
     [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
     static extern IntPtr SendTestKey(IntPtr window,int message,IntPtr key,IntPtr flags);
+    void VerifyAutoScreen(){
+        var connected=new PadSample{Slot=1};
+        var unplugged=new PadSample();
+        Check(options.AutoBigScreen&&!full&&!cinema,"Auto Big Screen default");
+        p.GridMode=true;Go(0);var previous=cur;
+        ApplyControllerSample(connected);
+        Check(cinema&&full&&autoScreenActive&&!GridView,"Connected controller enters Big Screen");
+        ApplyControllerSample(unplugged);
+        Check(cinema&&full,"Brief signal drop keeps Big Screen");
+        ApplyControllerSample(new PadSample{Slot=2});
+        Check(cinema&&full&&autoScreenActive,"Another controller stays connected");
+        ApplyControllerSample(unplugged);ApplyControllerSample(unplugged);
+        Check(!full&&!cinema&&!usingPad&&GridView&&cur==previous,"Last controller restores grid and selection");
+        ApplyControllerSample(connected);ScreenShortcut();ApplyControllerSample(connected);
+        Check(!full&&!cinema,"Manual exit respected until reconnection");
+        ApplyControllerSample(unplugged);ApplyControllerSample(unplugged);
+        ToggleMode();ApplyControllerSample(connected);ApplyControllerSample(unplugged);ApplyControllerSample(unplugged);
+        Check(cinema&&full&&!autoScreenActive,"Manual Big Screen survives disconnect");
+        ToggleMode();Fullscreen();ApplyControllerSample(connected);
+        Check(cinema&&autoScreenActive,"Controller upgrades existing fullscreen");
+        ApplyControllerSample(unplugged);ApplyControllerSample(unplugged);
+        Check(full&&!cinema&&GridView,"Disconnect restores existing fullscreen");
+        Fullscreen();ApplyControllerSample(connected);
+        Settings();Click("settings2");Click("auto-screen1");
+        Check(!full&&!cinema&&!options.AutoBigScreen&&modal,"Toggle off restores window immediately");
+        Check(lib.Save()&&!new Library().P.Controller.AutoBigScreen,"Automatic mode preference persists");
+        ApplyControllerSample(connected);Check(!cinema&&!full,"Disabled preference blocks automatic entry");
+        Click("auto-screen0");ApplyControllerSample(connected);
+        Check(cinema&&autoScreenActive&&modal,"Re-enable with controller already attached");
+        Click("on1");Check(!full&&!cinema,"Controller controls off releases automatic mode");
+        Click("on0");Cancel();ApplyControllerSample(unplugged);
+        p.GridMode=false;Go(0);var before=infoView;
+        Move(1);
+        Check(before==infoView&&infoView.Name.Text==cur.Name,"Selection controls reused and title updated");
+        var game=cur;bool was=game.E.Star;
+        infoView.Star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(game.E.Star!=was&&infoView.Favorite==game.E.Star,"Reused actions target the current game");
+        Star(game);Go(0);
+    }
     void VerifyScreenInput(){
         var hwnd=new System.Windows.Interop.WindowInteropHelper(this).Handle;
         var f10=new IntPtr(0x79);
@@ -194,7 +233,7 @@ partial class Shift {
         Check(lib.Games.Count==0&&p.Controller.Enabled,"Isolated profile");
         File.WriteAllText(Library.Config,"<Prefs><Motion>false</Motion></Prefs>");
         var legacy=new Library().P;
-        Check(legacy.Controller.Enabled&&!legacy.Motion&&legacy.Controller.Repeat==125,"3.3 profile upgrade");
+        Check(legacy.Controller.AutoBigScreen&&legacy.Controller.Enabled&&!legacy.Motion&&legacy.Controller.Repeat==125,"3.3 profile upgrade");
         var original=lib;lib=new Library();FirstRunNotes();
         Check(notesOpen&&p.LastVersion==current.ToString(),"Upgrade opens changelog");
         Capture("news");Width=874;Height=558;UpdateLayout();Capture("news-small");
@@ -225,7 +264,7 @@ partial class Shift {
         Check(!p.AutoUpdate&&lib.Save()&&!new Library().P.AutoUpdate,"Auto-update switch persists");
         p.AutoUpdate=true;Cancel();
         Settings();Click("settings2");
-        bool enabled=options.Enabled;options.Enabled=false;ReadControllers();options.Enabled=enabled;lastButtons=0;
+        bool enabled=options.Enabled;options.Enabled=false;ApplyControllerSample(new PadSample{Slot=1});options.Enabled=enabled;lastButtons=0;
         Capture("controller");Cancel();Capture("library");
         Width=874;Height=558;UpdateLayout();Go(0);Capture("compact");
         AddGames();Capture("add-small");Cancel();Settings();Click("settings2");Capture("controller-small");Cancel();
@@ -290,7 +329,7 @@ partial class Shift {
         Settings();Click("settings2");Click("pad-reset");
         Check(options.Device==0&&!options.SwapConfirm&&options.Stick==0&&options.Repeat==125,"Independent controller reset");
         Cancel();usingPad=false;Go(0);
-        VerifyScreenInput();
+        VerifyScreenInput();VerifyAutoScreen();
         p.GridMode=true;ToggleMode();Check(cinema&&full&&!GridView,"Console mode overrides grid");
         ToggleMode();Check(!cinema&&!full&&GridView,"Exit console mode restores grid");
         p.GridMode=false;Go(0);var startGame=cur;

@@ -138,7 +138,7 @@ partial class Shift {
         if(!full)Fullscreen();
         if(!full)return;
         returnPad=usingPad;cinema=true;if(returnPad)HidePadPointer();usingPad=p.Controller.Enabled;actionFocus=-1;LayoutAll();
-        Note(p.AutoApps?"Игровой режим   ·   Автовыбор программ включён   ·   F1":"Игровой режим   ·   Start или F1 открывает меню");
+        if(!modal)Note(p.AutoApps?"Игровой режим   ·   Автовыбор программ включён   ·   F1":"Игровой режим   ·   Start или F1 открывает меню");
     }
     bool GridView{get{return !cinema&&p.GridMode;}}
     int CardSize{get{return cinema?2:p.Scale;}}
@@ -146,7 +146,7 @@ partial class Shift {
         if(!p.Minimize)return;
         WindowState=WindowState.Minimized;
         if(!p.Economy||WindowState!=WindowState.Minimized)return;
-        sleeping=true;pad.Stop();minute.Stop();sceneDelay.Stop();warmDelay.Stop();updateTimer.Stop();
+        sleeping=true;SettleCards();pad.Stop();minute.Stop();sceneDelay.Stop();warmDelay.Stop();updateTimer.Stop();
         if(importing!=null)importing.Cancel();
         if(updateRequest!=null)updateRequest.Cancel();
         if(resizeTimer!=null)resizeTimer.Stop();

@@ -10,7 +10,7 @@ using H=System.Windows.HorizontalAlignment;
 using V=System.Windows.VerticalAlignment;
 
 public class ControllerOptions {
-    public bool Enabled=true,SwapConfirm,SwapSearch;
+    public bool Enabled=true,AutoBigScreen=true,SwapConfirm,SwapSearch;
     public int Device,Stick,DeadZone=42,Repeat=125;
     public void Normalize(){
         Device=Math.Max(0,Math.Min(4,Device));
@@ -47,7 +47,7 @@ partial class Shift {
     string SearchKey{get{return options.SwapSearch?"X":"Y";}}
     int lastButtons,activeDevice;
     DateTime repeatAt;
-    bool padTest,apiMissing;
+    bool padTest;
     string connectedText="Поиск контроллера…";
     TextBlock connection,pressed,axes,triggers;
     Border signal;
@@ -69,22 +69,67 @@ partial class Shift {
         axes.Text=string.Format("LS    {0,4}%   {1,4}%          RS    {2,4}%   {3,4}%",raw.lx*100/32767,raw.ly*100/32767,raw.rx*100/32767,raw.ry*100/32767);
         triggers.Text=string.Format("LT    {0}%                RT    {1}%",raw.lt*100/255,raw.rt*100/255);
     }
-    void ReadControllers(){
-        int slot=0;
-        GamepadState sample=new GamepadState();
+    // Only undo a screen transition that we initiated for this connection.
+    // The presence latch survives a manual F10 exit until the next real connection.
+    bool padPresent,autoScreenActive,wasFullscreenBeforePad;
+    int missingPolls;
+    void UpdatePadScreen(bool connected){
+        if(changingMode||sleeping||WindowState==WindowState.Minimized)return;
+        if(!options.Enabled||!options.AutoBigScreen){
+            missingPolls=0;padPresent=false;
+            EndPadScreen();
+            return;
+        }
+        if(connected){
+            missingPolls=0;
+            if(padPresent)return;
+            padPresent=true;
+            if(cinema)return;
+            wasFullscreenBeforePad=full;
+            SwitchBigScreen();
+            autoScreenActive=cinema;
+            return;
+        }
+        if(!padPresent||++missingPolls<2)return;
+        padPresent=false;missingPolls=0;
+        EndPadScreen();
+        UsePointer();
+    }
+    void EndPadScreen(){
+        if(!autoScreenActive)return;
+        autoScreenActive=false;
+        if(!cinema)return;
+        if(wasFullscreenBeforePad){
+            cinema=false;usingPad=returnPad;actionFocus=-1;
+            RestorePointer();LayoutAll();
+        }else Fullscreen();
+    }
+    sealed class PadSample {
+        internal int Slot;
+        internal GamepadState State;
+        internal bool Unavailable;
+    }
+    static PadSample SampleControllers(int device,int previous){
+        var result=new PadSample();
         try{
             for(int i=1;i<=4;i++){
-                if(options.Device!=0&&options.Device!=i)continue;
+                if(device!=0&&device!=i)continue;
                 GamepadState raw;
                 if(XInputGetState((uint)(i-1),out raw)!=0)continue;
-                if(slot==0||i==activeDevice){slot=i;sample=raw;}
+                if(result.Slot==0||i==previous){result.Slot=i;result.State=raw;}
                 if(raw.buttons!=0||Math.Abs((int)raw.lx)>20000||Math.Abs((int)raw.ly)>20000||
                    Math.Abs((int)raw.rx)>20000||Math.Abs((int)raw.ry)>20000||raw.lt>32||raw.rt>32){
-                    slot=i;sample=raw;break;
+                    result.Slot=i;result.State=raw;break;
                 }
             }
-        }catch(DllNotFoundException){apiMissing=true;}
-        catch(EntryPointNotFoundException){apiMissing=true;}
+        }catch(DllNotFoundException){result.Unavailable=true;}
+        catch(EntryPointNotFoundException){result.Unavailable=true;}
+        return result;
+    }
+    void ApplyControllerSample(PadSample result){
+        int slot=result.Slot;
+        var sample=result.State;
+        bool apiMissing=result.Unavailable;
         if(slot==0)RestorePointer();
         activeDevice=slot;
         string status=apiMissing?"XInput недоступен":slot>0?"Подключён контроллер "+slot:
@@ -92,12 +137,21 @@ partial class Shift {
         if(status!=connectedText||signal!=null&&signal.Background==null)ShowSignal(status,slot>0);
         if(padTest)MonitorInput(sample,slot!=0);
         pad.Interval=TimeSpan.FromMilliseconds(slot==0?650:padTest?35:20);
+        UpdatePadScreen(slot!=0);
         HandleInput(sample,DateTime.UtcNow);
     }
-    void Poll(object sender,EventArgs args){
+    bool polling;
+    async void Poll(object sender,EventArgs args){
+        if(polling||sleeping||exiting)return;
         if(!IsActive||WindowState==WindowState.Minimized){lastButtons=0;return;}
         if(!options.Enabled&&connection==null&&!padTest){pad.Interval=TimeSpan.FromMilliseconds(500);return;}
-        ReadControllers();
+        int device=options.Device,previous=activeDevice;
+        polling=true;
+        try{
+            var result=await System.Threading.Tasks.Task.Run(()=>SampleControllers(device,previous));
+            if(!exiting&&!sleeping&&IsActive&&WindowState!=WindowState.Minimized&&device==options.Device)
+                ApplyControllerSample(result);
+        }finally{polling=false;}
     }
     void HandleInput(GamepadState raw,DateTime now){
         int bits=raw.buttons;
@@ -139,6 +193,7 @@ partial class Shift {
     }
     void PadChange(string id,Action update){
         update();options.Normalize();
+        if(!options.AutoBigScreen||!options.Enabled)UpdatePadScreen(false);
         if(!options.Enabled){usingPad=false;RestorePointer();}
         Save();Footer();Heading();Preferences();
         modalBody.UpdateLayout();
@@ -170,6 +225,7 @@ partial class Shift {
     void ControllerSettings(StackPanel st){
         ControllerStatus(st);
         Choices(st,"Управление","on",new[]{"Включено","Выключено"},options.Enabled?0:1,n=>options.Enabled=n==0);
+        Choices(st,"Big Screen при подключении","auto-screen",new[]{"Включено","Выключено"},options.AutoBigScreen?0:1,n=>options.AutoBigScreen=n==0);
         Choices(st,"Контроллер","slot",new[]{"Авто","1","2","3","4"},options.Device,n=>options.Device=n);
         Choices(st,"Навигация","stick",new[]{"Левый","Правый","Только крест"},options.Stick,n=>options.Stick=n);
         if(options.Stick!=2)PadSlider(st,"Мёртвая зона стика"," %","deadzone",options.DeadZone,10,80,1,n=>options.DeadZone=n);

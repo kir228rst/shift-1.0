@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Collections.Generic;
@@ -10,6 +11,12 @@ using System.Windows.Media.Imaging;
 
 class Checks {
     [STAThread] public static int Main(){
+        if(Path.GetFileName(ReleaseInfo.Executable).StartsWith("SessionFixture-")){
+            var dialog=new Window{Title="SHIFT isolated test",ShowInTaskbar=true,Left=-16000,Top=-16000,Width=80,Height=80,Opacity=0};
+            var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+            timer.Tick+=delegate{dialog.Close();};timer.Start();
+            return new Application().Run(dialog);
+        }
         string sandbox=Path.Combine(Path.GetTempPath(),"ShiftChecks-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(sandbox);
         Library.Home=sandbox;Library.Config=Path.Combine(sandbox,"library.xml");
@@ -89,10 +96,50 @@ partial class Shift {
         try{update.Verify(ReleaseInfo.Executable);}catch(InvalidDataException){denied=true;}
         Check(denied,"Reject wrong binary version");
     }
+    void VerifySession(){
+        foreach(string name in new[]{"zapret-discord","winws","vpn","WireGuard","OpenVPN","Amnezia","Hiddify","Cloudflare WARP","sing-box","Tailscale","V2RayN","ProtonVPN","GoodbyeDPI","Happ"})
+            Check(!OptionalApp(@"D:\Tools\"+name+".exe",null,null),"Protected "+name);
+        const long big=90L*1024*1024;
+        Check(AutomaticCandidate("Telegram.exe","Telegram Desktop",true,big)&&
+            !AutomaticCandidate("Telegram.exe","Telegram Desktop",false,big)&&
+            !AutomaticCandidate("Telegram.exe","Telegram Desktop",true,1000)&&
+            !AutomaticCandidate("Spotify.exe","Spotify VPN",true,big)&&
+            !AutomaticCandidate("other.exe","other",true,big),"Automatic selection guards");
+        var dummy=new BackgroundApp{File="Slack.exe",Auto=true};
+        Check(WantsClose(dummy),"Automatic mode enabled");
+        p.KeepApps.Add(dummy.File);Check(!WantsClose(dummy),"User exception");p.KeepApps.Clear();
+        p.SessionMode=1;Check(!WantsClose(dummy),"Manual mode only");
+        p.CloseApps.Add(dummy.File);Check(WantsClose(dummy),"Manual opt-in");
+        p.SessionMode=2;Check(!WantsClose(dummy),"Disabled mode");
+        p.SessionMode=0;p.CloseApps.Clear();
+        if(Environment.GetEnvironmentVariable("SHIFT_TEST_WINDOWS")!="1")return;
+        string path=Path.Combine(Library.Home,"SessionFixture-"+Guid.NewGuid().ToString("N")+".exe");
+        File.Copy(ReleaseInfo.Executable,path);
+        using(var proc=Process.Start(new ProcessStartInfo(path){WorkingDirectory=Library.Home,UseShellExecute=false,WindowStyle=ProcessWindowStyle.Hidden})){
+            try{
+                proc.WaitForInputIdle(4500);
+                for(int n=0;n<50&&proc.MainWindowHandle==IntPtr.Zero;n++){System.Threading.Thread.Sleep(60);proc.Refresh();}
+                var watch=new LaunchWatch{Game=new Game{Platform="Windows"},Direct=proc};
+                Check(proc.MainWindowHandle!=IntPtr.Zero,"Fixture has live window");
+                Check(watch.Alive(),"Test application alive");
+                var app=new BackgroundApp{File=path,Id=proc.Id,Start=proc.StartTime};
+                p.CloseApps.Add(path);
+                FreeApps(watch,new[]{app});
+                Check(returning.Count==1&&proc.WaitForExit(3500)&&!watch.Alive(),"Graceful close and exit detected");
+                RestoreApps();
+                Check(returning.Count==0&&StillRunning(path),"Automatic relaunch verified");
+            }finally{
+                p.CloseApps.Clear();
+                foreach(var child in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
+                    using(child){if(!child.HasExited&&child.MainModule.FileName==path){child.WaitForInputIdle(3500);child.CloseMainWindow();child.WaitForExit(5500);}}
+            }
+        }
+    }
     public void Verify(){
+        VerifySession();
         CheckUpdates();
         Check(!OptionalApp(@"D:\Steam\steam.exe",null,"")&&!OptionalApp(@"D:\Game.exe",@"D:\game.exe","")&&p.CloseApps.Count==0,"Protect game and store processes");
-        Settings();Click("settings1");Click("session");Cancel();Check(p.CloseApps.Count==0,"Cancel program selection");
+        Settings();Click("settings1");Click("session");Capture("session");Click("mode-app-2");Cancel();Check(p.CloseApps.Count==0,"Cancel program selection");
         var fixture=new Library();
         fixture.P.EpicLibrary=Library.ParseEpic(@"[{""app_name"":""TestGame"",""app_title"":""Тест"",""metadata"":{""namespace"":""test"",""id"":""abc""}},{""app_name"":""TestGame"",""app_title"":""Тест""},{""app_name"":""bad/url"",""app_title"":""bad""}]");
         var app=new StoreTitle{Key="Publisher.Name_abc!App",Title="Test Game"};

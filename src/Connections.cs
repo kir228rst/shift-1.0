@@ -65,8 +65,8 @@ partial class Shift {
         try{
             var path=RemotePath();
             if(path==null){Process.Start("https://remoteplay.dl.playstation.net/remoteplay/lang/ru/ps5_win.html");return;}
-            Process.Start(new ProcessStartInfo(path){WorkingDirectory=Path.GetDirectoryName(path),UseShellExecute=true});
-            CloseSheet();FreeApps(null);AfterLaunch();
+            var remote=Process.Start(new ProcessStartInfo(path){WorkingDirectory=Path.GetDirectoryName(path),UseShellExecute=true});
+            CloseSheet();WatchGame(new Game{Platform="PlayStation",Target=path},remote,path);AfterLaunch();
         }catch{Note("Не удалось открыть PS Remote Play");}
     }
     void EpicClientHelp(){
@@ -135,7 +135,7 @@ partial class Shift {
         if(!full)Fullscreen();
         if(!full)return;
         returnPad=usingPad;cinema=true;usingPad=p.Controller.Enabled;actionFocus=-1;LayoutAll();
-        Note("Игровой режим   ·   Start или F1 открывает меню");
+        Note(p.AutoApps?"Игровой режим   ·   Автовыбор программ включён   ·   F1":"Игровой режим   ·   Start или F1 открывает меню");
     }
     bool GridView{get{return !cinema&&p.GridMode;}}
     int CardSize{get{return cinema?2:p.Scale;}}

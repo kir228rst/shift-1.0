@@ -21,6 +21,9 @@ public class Prefs {
  public List<StoreTitle> XboxLibrary=new List<StoreTitle>(),EpicLibrary=new List<StoreTitle>();
  public bool XboxSync,Economy=true;
  public string RemotePlay;
+ public int SessionMode;
+ public bool AutoApps{get{return SessionMode==0;}}
+ public List<string> KeepApps=new List<string>();
  public List<string> CloseApps=new List<string>();
  public string Selection,LastVersion; public List<string> Extra=new List<string>();
 }
@@ -63,6 +66,8 @@ public partial class Library {
   using(var f=File.OpenRead(path)){
    var data=serializer.Deserialize(f) as Prefs;
    if(data==null)throw new InvalidDataException();
+   data.KeepApps=(data.KeepApps??new List<string>()).Where(x=>!string.IsNullOrEmpty(x)&&x.IndexOfAny(Path.GetInvalidPathChars())<0).ToList();
+   if(data.SessionMode<0||data.SessionMode>2)data.SessionMode=2;
    data.CloseApps=(data.CloseApps??new List<string>()).Where(file=>!string.IsNullOrEmpty(file)&&file.IndexOfAny(Path.GetInvalidPathChars())<0).ToList();
    data.EpicLibrary=data.EpicLibrary??new List<StoreTitle>();
    data.XboxLibrary=data.XboxLibrary??new List<StoreTitle>();

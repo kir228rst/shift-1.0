@@ -22,7 +22,7 @@ using Shape=System.Windows.Shapes.Path;
 [assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly:System.Reflection.AssemblyTitle("Shift")]
 [assembly:System.Reflection.AssemblyDescription("Shift • Игровая библиотека")]
-[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.3.0.0")]
 partial class Shift:Window {
  const string white="#F5F7FA",muted="#CCD0D8",dim="#9AA2B1",panel="#FA151821",line="#24FFFFFF",clear="Transparent",back="#0D0F14",ink="#07080A",card="#151821",hover="#1D212E",glass="#B812151D";
  static string[] colors={"#FF6A00","#FFB526","#27DDF5","#FA3552","#2EDEA0","#ECEFF5"};
@@ -513,9 +513,9 @@ partial class Shift:Window {
    if(!g.Installed&&g.Platform=="Epic Games"&&!Availability.HasHandler("com.epicgames.launcher")){
     EpicClientHelp();return;
    }
-   Process.Start(Library.Start(g));
-   if(!g.Installed){Note("Запрос на установку отправлен в "+g.Platform);return;}
-   FreeApps(g);g.E.Last=Library.Now;p.Selection=g.Id;Save();AfterLaunch();if(!sleeping){Render();Note("Запуск  •  "+g.Name);}
+   var process=Process.Start(Library.Start(g));
+   if(!g.Installed){if(process!=null)process.Dispose();Note("Запрос на установку отправлен в "+g.Platform);return;}
+   WatchGame(g,process);g.E.Last=Library.Now;p.Selection=g.Id;Save();AfterLaunch();if(!sleeping){Render();Note("Запуск  •  "+g.Name);}
   }catch{Note("Ошибка запуска. Проверьте путь или игровой клиент.");}
  }
 
@@ -1135,7 +1135,7 @@ partial class Shift:Window {
   if(!testing&&p.XboxSync)SyncXbox(false);
  }
  public Shift(bool preview=false){
-  testing=preview;InitArtwork();InitUpdates();InitStores();
+  testing=preview;InitArtwork();InitUpdates();InitStores();InitSessions();
   if(p.Controller==null)p.Controller=new ControllerOptions();
   p.Controller.Normalize();
   if(!p.Minimize)p.Economy=false;

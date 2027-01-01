@@ -24,7 +24,7 @@ try {
     $exe = Join-Path $outDir 'Shift.exe'
     $flags = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
         '/win32icon:assets\shift.ico','/win32manifest:assets\shift.manifest',"/out:$exe",
-        "/resource:$resource,Shift.g.resources",'/resource:assets\notices.txt,notices.txt',
+        "/resource:$resource,Shift.g.resources",'/resource:assets\notices.txt,notices.txt','/resource:CHANGELOG.md,changes.md',
         '/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Xaml.dll','/r:System.Drawing.dll')
     if ($Test) {
         $files += (Resolve-Path 'tests\Checks.cs').Path

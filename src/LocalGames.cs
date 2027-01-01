@@ -112,6 +112,7 @@ partial class Shift {
     }
     void LocalEditor(Game editing,string path){
         var st=EditorSheet(editing==null?"Добавить игру":"Локальная игра");
+        if(editing==null&&path==null)ImportOption(st);
         var selected=editing==null?new List<string>():Types(editing).ToList();
         string file=path??(editing==null?null:editing.Target);
         string cover=editing==null?null:editing.E.Cover;

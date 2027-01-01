@@ -18,7 +18,11 @@ public class Prefs {
  public bool DynamicGameColor=true,AutoUpdate=true;
  public ControllerOptions Controller=new ControllerOptions();
  public bool Motion=true,Updated,GridMode; public int Preset,Scale=1,Blur=28; public string Custom; public bool ShowTime=true; public int Sort,Color; public bool Portrait;
- public string Selection; public List<string> Extra=new List<string>();
+ public List<StoreTitle> XboxLibrary=new List<StoreTitle>(),EpicLibrary=new List<StoreTitle>();
+ public bool XboxSync,Economy=true;
+ public string RemotePlay;
+ public List<string> CloseApps=new List<string>();
+ public string Selection,LastVersion; public List<string> Extra=new List<string>();
 }
 public class Game {
  public string Id,Name,Platform,Target,Folder,Poster,Wide,Banner,Icon,Logo;
@@ -47,21 +51,71 @@ public partial class Library {
  public string Issue;
  public static long Now {get{return (long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds;}}
  public static string Since(long n) {
-  if(n<=0) return "Ещё не запускалась";
+  if(n<=0||n>253402214399L) return "Ещё не запускалась";
   var d=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(n).ToLocalTime();
   return (d.Date==DateTime.Today?"Сегодня":d.Date==DateTime.Today.AddDays(-1)?"Вчера":d.ToString("dd.MM.yyyy"))+" в "+d.ToString("HH:mm");
  }
+ public bool HadProfile { get; private set; }
+ bool preserveBackup,readOnly;
+ string profileIssue;
+ static readonly XmlSerializer serializer=new XmlSerializer(typeof(Prefs));
+ static Prefs ReadProfile(string path){
+  using(var f=File.OpenRead(path)){
+   var data=serializer.Deserialize(f) as Prefs;
+   if(data==null)throw new InvalidDataException();
+   data.CloseApps=(data.CloseApps??new List<string>()).Where(file=>!string.IsNullOrEmpty(file)&&file.IndexOfAny(Path.GetInvalidPathChars())<0).ToList();
+   data.EpicLibrary=data.EpicLibrary??new List<StoreTitle>();
+   data.XboxLibrary=data.XboxLibrary??new List<StoreTitle>();
+   data.Items=(data.Items??new List<Entry>()).Where(e=>e!=null&&!string.IsNullOrWhiteSpace(e.Id)).ToList();
+   data.Extra=(data.Extra??new List<string>()).Where(t=>!string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+   if(data.Controller==null)data.Controller=new ControllerOptions();
+   data.Controller.Normalize();
+   if(data.Sort<0||data.Sort>5)data.Sort=5;
+   if(data.Preset<0||data.Preset>5)data.Preset=0;
+   if(data.Scale<0||data.Scale>2)data.Scale=1;
+   data.Blur=Math.Max(0,Math.Min(40,data.Blur));
+   if(!Regex.IsMatch(data.Custom??"",@"\A#[0-9a-fA-F]{6}\z"))data.Custom=null;
+   foreach(var item in data.Items)if(item.Last<0||item.Last>253402214399L)item.Last=0;
+   return data;
+  }
+ }
  public Library(){
-  if(File.Exists(Config))try{using(var f=File.OpenRead(Config))P=(Prefs)new XmlSerializer(typeof(Prefs)).Deserialize(f);}
-  catch{Issue="Не удалось прочитать настройки";try{File.Copy(Config,Config+"."+Now+".bak");}catch{}}
+  string backup=Config+".bak";
+  if(!File.Exists(Config)&&!File.Exists(backup))return;
+  try{P=ReadProfile(Config);HadProfile=true;return;}
+  catch(Exception e){
+   // Never replace a locked or inaccessible profile with an empty library.
+   if(!(e is InvalidOperationException||e is InvalidDataException||e is FileNotFoundException)){
+    readOnly=true;Issue=profileIssue="Профиль недоступен. Изменения не будут сохранены";return;
+   }
+  }
+  preserveBackup=true;
+  try{
+   P=ReadProfile(backup);HadProfile=true;
+   profileIssue="Библиотека восстановлена из резервной копии";
+  }catch{
+   profileIssue="Не удалось прочитать библиотеку. Исходные файлы сохранены";
+   if(File.Exists(backup))readOnly=true;
+  }
+  if(File.Exists(Config))try{
+   File.Copy(Config,Config+"."+Guid.NewGuid().ToString("N")+".damaged");
+  }catch{readOnly=true;}
+  Issue=profileIssue;
  }
  public bool Save(){
+  if(readOnly)return false;
+  string temp=Config+"."+Guid.NewGuid().ToString("N")+".tmp";
   try{
    Directory.CreateDirectory(Home);
-   using(var f=File.Create(Config+".tmp"))new XmlSerializer(typeof(Prefs)).Serialize(f,P);
-   if(File.Exists(Config))File.Replace(Config+".tmp",Config,null);else File.Move(Config+".tmp",Config);
+   using(var f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+    serializer.Serialize(f,P);f.Flush(true);
+   }
+   if(File.Exists(Config))File.Replace(temp,Config,preserveBackup?null:Config+".bak");
+   else File.Move(temp,Config);
+   preserveBackup=false;
    return true;
   }catch{return false;}
+  finally{try{if(File.Exists(temp))File.Delete(temp);}catch{}}
  }
  static string Val(string s,string k){
   return Regex.Match(s,"\""+k+"\"\\s*\"([^\"]*)\"",RegexOptions.IgnoreCase).Groups[1].Value;
@@ -76,6 +130,13 @@ public partial class Library {
  }
  void Put(Game g){
   if(Games.Any(a=>a.Id==g.Id))return;
+  if(g.Platform=="Epic Games"){
+   var app=EpicKey(g.Target);
+   if(Games.Any(x=>x.Platform==g.Platform&&string.Equals(EpicKey(x.Target),app,StringComparison.OrdinalIgnoreCase)))return;
+   var prior=P.Items.FirstOrDefault(e=>e.Id!=null&&e.Id.StartsWith("epic:",StringComparison.OrdinalIgnoreCase)
+      &&string.Equals(EpicKey(e.Id.Substring(5)),app,StringComparison.OrdinalIgnoreCase));
+   if(prior!=null)g.Id=prior.Id;
+  }
   g.E=P.Items.FirstOrDefault(e=>e.Id==g.Id);
   if(g.E==null){g.E=new Entry{Id=g.Id};P.Items.Add(g.E);}
   if(!String.IsNullOrWhiteSpace(g.E.Name))g.Name=g.E.Name;
@@ -132,6 +193,7 @@ public partial class Library {
   foreach(var d in dirs)foreach(var f in Paths(Path.Combine(d,"steamapps"),"appmanifest_*.acf"))try{
    var s=File.ReadAllText(f);var id=Val(s,"appid");var name=Val(s,"name");
    if(!Regex.IsMatch(id,@"^\d+$")||id=="228980"||id=="1070560"||name=="")continue;
+   if(string.IsNullOrWhiteSpace(name))continue;
    var folder=Path.Combine(d,"steamapps","common",Val(s,"installdir"));
    if(!Directory.Exists(folder)||(Num(s,"StateFlags")&4)==0)continue;
    var pics=Paths(Path.Combine(root,"appcache","librarycache",id),"*.*",true);
@@ -220,7 +282,7 @@ public partial class Library {
   foreach(var path in Paths(dir,"*.item"))try{
    var raw=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(path));
    string install=ReadField(raw,"InstallLocation"),name=ReadField(raw,"DisplayName"),app=ReadField(raw,"AppName"),ns=ReadField(raw,"CatalogNamespace"),cid=ReadField(raw,"CatalogItemId"),file=ReadField(raw,"LaunchExecutable");
-   if(name==""||app==""||file==""||!Directory.Exists(install)||ReadField(raw,"bIsIncompleteInstall").Equals("True",StringComparison.OrdinalIgnoreCase))continue;
+   if(string.IsNullOrWhiteSpace(name)||app==""||file==""||!Directory.Exists(install)||ReadField(raw,"bIsIncompleteInstall").Equals("True",StringComparison.OrdinalIgnoreCase))continue;
    string exe=Path.Combine(install,file);if(!File.Exists(exe))continue;
    string id=ns!=""&&cid!=""?ns+":"+cid+":"+app:app;
    if(!Regex.IsMatch(id,@"^[A-Za-z0-9._:-]+$"))continue;
@@ -234,12 +296,16 @@ public partial class Library {
 
 
  public void Scan(){
-  Issue=null;Games.Clear();try{Steam();}catch{Issue="Не удалось обновить библиотеку Steam";}
-  try{Epic();EpicMetadata();}catch{}
-  foreach(var e in P.Items.ToArray())if(!string.IsNullOrEmpty(e.File)&&e.Id=="local:"+e.File.ToLowerInvariant()&&Local(e.File))Add(e.File,false);
+  Issue=profileIssue;profileIssue=null;Games.Clear();try{Steam();}catch{Issue="Не удалось обновить библиотеку Steam";}
+  try{EpicMetadata();Epic();}catch{Issue="Не удалось обновить установленные игры Epic Games";}
+  MergeStores();
+  foreach(var e in P.Items.ToArray())if(!string.IsNullOrEmpty(e.File)&&e.Id=="local:"+e.File.ToLowerInvariant()&&Local(e.File)){
+   try{Add(e.File,false);}catch(ArgumentException){Issue="Проверьте путь к локальной игре";}catch(IOException){Issue="Не удалось прочитать путь к игре";}catch(NotSupportedException){Issue="Недопустимый путь к игре";}
+  }
  }
  public static bool Local(string f){return !string.IsNullOrWhiteSpace(f)&&(f.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||f.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase));}
  public static ProcessStartInfo Start(Game g){
+  if(g.Platform=="Xbox")return XboxStart(g.Target);
   var info=new ProcessStartInfo(g.Target){UseShellExecute=true};
   if(g.Platform=="Windows"){
    if(!Local(g.Target)||!File.Exists(g.Target))throw new FileNotFoundException();

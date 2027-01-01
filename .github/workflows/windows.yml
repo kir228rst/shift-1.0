@@ -30,6 +30,7 @@ jobs:
             bin/Shift.exe
             bin/SHA256SUMS.txt
             assets/notices.txt
+            CHANGELOG.md
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'kir228rst/shift-1.0'
@@ -40,7 +41,7 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Verify binaries and publish shift 1.0
+      - name: Verify binaries and publish SHIFT
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -52,12 +53,9 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           installer="SHIFT-${version}-Setup-x64.exe"
           test -f "$installer"
+          echo "Windows 10/11 x64 · .NET Framework 4.8 · Установщик Setup-x64.exe и портативный Shift.exe без цифровой подписи." > notes.md
+          echo >> notes.md
+          awk '/^## /{if(active)exit;active=1;next} active{print}' ../CHANGELOG.md >> notes.md
           gh release create "$GITHUB_REF_NAME" "$installer" Shift.exe SHA256SUMS.txt \
             --verify-tag --title "shift $version" \
-            --notes 'Игровой лаунчер для Windows 10 и 11 x64. Требуется .NET Framework 4.8.
-
-          **Setup-x64.exe** — установщик для текущего пользователя.
-          **Shift.exe** — портативная версия. Оба файла без цифровой подписи. Контрольные суммы находятся в SHA256SUMS.txt.
-
-          Для перехода с 1.0 установите новую версию один раз. Начиная с 1.1 SHIFT проверяет стабильные обновления при старте и каждые 6 часов. Управление находится в настройках обновлений.
-          Лента загружает обложки в фоне, пропускает промежуточные фоны при быстрой навигации и подгружает соседние игры.'
+            --notes-file notes.md

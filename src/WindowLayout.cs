@@ -43,6 +43,7 @@ partial class Shift {
         }finally{changingMode=false;}
     }
     void RestoreWindow(){
+        if(cinema){cinema=false;usingPad=returnPad;actionFocus=-1;}
         full=false;
         WindowState=WindowState.Normal;ResizeMode=ResizeMode.CanResize;
         WindowChrome.SetWindowChrome(this,savedChrome);
@@ -54,7 +55,7 @@ partial class Shift {
         WindowState=oldWindow;
     }
     void QueueLayout(){
-        if(changingMode)return;
+        if(changingMode||sleeping)return;
         if(testing||width<1){LayoutAll();return;}
         if(resizeTimer==null){
             resizeTimer=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(42)};
@@ -75,6 +76,7 @@ partial class Shift {
         return pixels<=360?512:pixels<=560?768:1024;
     }
     void ClearImages(){
+        coverCancel.Cancel();coverCancel.Dispose();coverCancel=new System.Threading.CancellationTokenSource();
         generation++;artworkQueue.Clear();sceneTicket++;scene=null;
         images.Clear();recentImages.Clear();imageIndex.Clear();pixelBytes=0;
     }

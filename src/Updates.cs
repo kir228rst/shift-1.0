@@ -48,18 +48,18 @@ internal sealed class ReleaseInfo {
         throw new InvalidDataException();
     }
 
-    static void Fetch(string address,Stream dest,long max,CancellationToken cancel){
+    internal static void Fetch(string address,Stream dest,long max,CancellationToken cancel,bool art=false){
         Uri uri=new Uri(address);
         for(int hops=0;hops<5;hops++){
             cancel.ThrowIfCancellationRequested();
             string[] hosts={"github.com","api.github.com","release-assets.githubusercontent.com",
                 "objects.githubusercontent.com","github-releases.githubusercontent.com"};
-            if(uri.Scheme!=Uri.UriSchemeHttps||!uri.IsDefaultPort||uri.UserInfo!=""||!hosts.Contains(uri.Host))
+            if(uri.Scheme!=Uri.UriSchemeHttps||!uri.IsDefaultPort||uri.UserInfo!=""||(art?!Library.TrustedImage(uri.AbsoluteUri):!hosts.Contains(uri.Host)))
                 throw new InvalidDataException();
             var req=(HttpWebRequest)WebRequest.Create(uri);
             req.UserAgent="SHIFT-Launcher/"+RunningVersion.ToString(3);
-            req.AllowAutoRedirect=false;req.Timeout=45000;req.ReadWriteTimeout=35000;
-            req.Accept=uri.Host=="api.github.com"?"application/vnd.github+json":"application/octet-stream";
+            req.AllowAutoRedirect=false;req.Timeout=art?8500:45000;req.ReadWriteTimeout=art?8500:35000;
+            req.Accept=art?"image/*":uri.Host=="api.github.com"?"application/vnd.github+json":"application/octet-stream";
             using(cancel.Register(req.Abort))
             using(var response=(HttpWebResponse)req.GetResponse()){
                 int code=(int)response.StatusCode;
@@ -236,5 +236,7 @@ partial class Shift {
             }catch{Note("Перезапустите SHIFT вручную");}
         },double.NaN,45,accent),"update-now"),0,0,6);
         UpdateStatus(updateText);
+        var notes=Option(st,"Что нового в SHIFT "+VersionLabel(ReleaseInfo.RunningVersion),()=>ShowNotes(true),false,"\uE946");
+        notes.Uid="notes-show";
     }
 }

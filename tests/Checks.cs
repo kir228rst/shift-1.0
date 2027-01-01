@@ -91,10 +91,38 @@ partial class Shift {
     }
     public void Verify(){
         CheckUpdates();
+        Check(!OptionalApp(@"D:\Steam\steam.exe",null,"")&&!OptionalApp(@"D:\Game.exe",@"D:\game.exe","")&&p.CloseApps.Count==0,"Protect game and store processes");
+        Settings();Click("settings1");Click("session");Cancel();Check(p.CloseApps.Count==0,"Cancel program selection");
+        var fixture=new Library();
+        fixture.P.EpicLibrary=Library.ParseEpic(@"[{""app_name"":""TestGame"",""app_title"":""Тест"",""metadata"":{""namespace"":""test"",""id"":""abc""}},{""app_name"":""TestGame"",""app_title"":""Тест""},{""app_name"":""bad/url"",""app_title"":""bad""}]");
+        var app=new StoreTitle{Key="Publisher.Name_abc!App",Title="Test Game"};
+        var apps=new List<StoreTitle>{app,new StoreTitle{Key="Publisher.Tools_abc!App",Title="Tool",Manual=true}};
+        fixture.P.XboxLibrary=StoreImport.XboxGames(apps,new StoreTitle[0]);
+        fixture.MergeStores();fixture.MergeStores();
+        Check(fixture.Games.Count==2,"Xbox and Epic deduplication");
+        var epic=fixture.Games.First(g=>g.Platform=="Epic Games");
+        Check(!epic.Installed&&epic.State==PlayState.Download&&epic.Target.EndsWith("test:abc:TestGame?action=install"),"Epic installation target");
+        Check(!Library.ValidXbox("bad!abc /argument")&&Library.XboxStart(app.Key).Arguments.EndsWith(app.Key),"Xbox launch identity");
+        Check(!Library.TrustedImage("https://cdn1.epicgames.com.example.org/test.jpg"),"Restrict Epic cover hosts");
+        if(Environment.GetEnvironmentVariable("SHIFT_TEST_WINDOWS")=="1")
+            Check(StoreImport.Xbox(System.Threading.CancellationToken.None).Count>0,"Live Windows apps inventory");
+        MainMenu();Click("stores");Capture("connections");Check(FindControl("epic")!=null&&FindControl("xbox")!=null,"Store controls");Cancel();
+        var current=ReleaseInfo.RunningVersion;
+        var changes=ReleaseNotes.Read(current);
+        Check(changes.Added.Count>0&&changes.Fixed.Count>0,"Release notes match the assembly");
+        Check(!ReleaseNotes.IsUpgrade(false,null,current)&&ReleaseNotes.IsUpgrade(true,null,current),"First install and legacy upgrade");
+        Check(!ReleaseNotes.IsUpgrade(true,current.ToString(),current)&&!ReleaseNotes.IsUpgrade(true,"99.0",current),"Notes once and never after downgrade");
         Check(lib.Games.Count==0&&p.Controller.Enabled,"Isolated profile");
         File.WriteAllText(Library.Config,"<Prefs><Motion>false</Motion></Prefs>");
         var legacy=new Library().P;
         Check(legacy.Controller.Enabled&&!legacy.Motion&&legacy.Controller.Repeat==125,"3.3 profile upgrade");
+        var original=lib;lib=new Library();FirstRunNotes();
+        Check(notesOpen&&p.LastVersion==current.ToString(),"Upgrade opens changelog");
+        Capture("news");Width=874;Height=558;UpdateLayout();Capture("news-small");
+        Check(((Border)shade.Child).ActualHeight<=root.ActualHeight,"Notes fit a compact window");
+        Confirm();Check(!modal&&lib.Save(),"Dismiss notes and save");
+        lib=new Library();checkedNotes=false;FirstRunNotes();Check(!modal,"Second launch stays in library");
+        Width=1440;Height=844;UpdateLayout();lib=original;
         foreach(var f in new[]{regular,medium,semi,bold,heading,titleFace,logoFace}){
             GlyphTypeface t;
             Check(new Typeface(f,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal).TryGetGlyphTypeface(out t)
@@ -110,7 +138,8 @@ partial class Shift {
         Cancel();Check(!modal&&lib.Games.Count==0,"Add dialog can be cancelled");
         Settings();Click("settings3");
         Check(p.AutoUpdate&&((TextBlock)((Button)FindControl("update-now")).Content).Text=="Проверить и обновить","Update panel and default");
-        Capture("updates");
+        Capture("updates");Click("notes-show");Check(notesOpen,"Reopen notes manually");Cancel();
+        Check(modal&&settingsTab==3&&!notesOpen&&FindControl("notes-show")!=null,"Back to updates");
         var toggle=ControlsOf(modalBody).OfType<Button>().First(btn=>btn.Content is Grid&&
             ((Grid)btn.Content).Children.OfType<TextBlock>().Any(label=>label.Text=="Автообновление"));
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -182,8 +211,21 @@ partial class Shift {
         Settings();Click("settings2");Click("pad-reset");
         Check(options.Device==0&&!options.SwapConfirm&&options.Stick==0&&options.Repeat==125,"Independent controller reset");
         Cancel();usingPad=false;Go(0);
+        p.GridMode=true;ToggleMode();Check(cinema&&full&&!GridView,"Console mode overrides grid");
+        ToggleMode();Check(!cinema&&!full&&GridView,"Exit console mode restores grid");
+        p.GridMode=false;Go(0);var startGame=cur;
+        AfterLaunch();Check(sleeping&&tiles.Count==0&&pixelBytes==0&&!minute.IsEnabled&&!updateTimer.IsEnabled,"Suspend launcher while gaming");
+        WindowState=WindowState.Normal;UpdateLayout();Check(!sleeping&&cur==startGame&&tiles.Count>0&&minute.IsEnabled,"Restore library on return");
+        Check(MatchesTag(first,"сюжетные"),"Case insensitive tags");
         Check(pixelBytes<=CacheLimit&&imageIndex.Count==images.Count,"Bounded image cache");
         var empty=lib.Games[1];empty.E.Hidden=true;var q=new PlayFilter();
         Check(!q.Includes(empty),"Hidden game excluded");
+        Check(lib.Save()&&lib.Save(),"Save a previous copy");
+        File.WriteAllText(Library.Config,"<Prefs");
+        var recovered=new Library();
+        Check(recovered.P.Items.Any(x=>x.File==moved&&x.Star)&&recovered.Save()&&new Library().P.Items.Count==2,"Automatic profile recovery");
+        File.WriteAllText(Library.Config,"<Prefs><Sort>73</Sort><Blur>-12</Blur><Custom>bad</Custom></Prefs>");
+        var safe=new Library().P;
+        Check(safe.Sort==5&&safe.Blur==0&&safe.Custom==null&&Library.Since(long.MaxValue).Length>0,"Bad settings and timestamps");
     }
 }

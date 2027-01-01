@@ -32,9 +32,26 @@ partial class Shift {
     int sceneTicket;
     int HeroPixels(){
         double pixels=width*VisualTreeHelper.GetDpi(this).DpiScaleX;
-        return p.GridMode&&p.Blur>10?640:pixels<=1450?1440:pixels<=1920?1920:2160;
+        return GridView&&p.Blur>10?640:pixels<=1450?1440:pixels<=1920?1920:2160;
     }
     static string ImageKey(string path,int pixels,bool icon){return (icon?"icon:":"art:")+pixels+"|"+path;}
+    static string LocalCover(string url,System.Threading.CancellationToken cancel){
+        if(!Library.TrustedImage(url))return url;
+        string key;
+        using(var input=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(url)))key=ReleaseInfo.Hash(input);
+        var dir=Path.Combine(Library.Home,"EpicCovers");Directory.CreateDirectory(dir);
+        string path=Path.Combine(dir,key+".img");
+        if(File.Exists(path))return path;
+        string temp=path+"."+Guid.NewGuid().ToString("N");
+        try{
+            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                ReleaseInfo.Fetch(url,output,8*1024*1024,cancel,true);
+            cancel.ThrowIfCancellationRequested();
+            if(!File.Exists(path))try{File.Move(temp,path);}catch(IOException){if(!File.Exists(path))throw;}
+            return path;
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    System.Threading.CancellationTokenSource coverCancel=new System.Threading.CancellationTokenSource();
     static BitmapSource Decode(string file,int pixels,bool icon){
         if(string.IsNullOrEmpty(file))return null;
         try{
@@ -66,7 +83,7 @@ partial class Shift {
     }
     void RequestArt(string path,int pixels,int priority,Func<bool> wanted,Action<BitmapSource> paint,
                     bool icon=false,Game palette=null){
-        if(artClosed)return;
+        if(artClosed||sleeping)return;
         if(string.IsNullOrEmpty(path)){paint(null);return;}
         string key=ImageKey(path,pixels,icon);
         BitmapSource hit;
@@ -98,8 +115,12 @@ partial class Shift {
             new Game{Id=game.Id,Name=game.Name,Wide=game.Wide,Banner=game.Banner,Poster=game.Poster,E=new Entry{Cover=game.E.Cover}};
         BitmapSource result=null;
         try{
+            var cancel=coverCancel.Token;
             result=await Task.Run(()=>{
-                var decoded=Decode(job.Path,job.Width,job.Icon);
+                var path=LocalCover(job.Path,cancel);
+                cancel.ThrowIfCancellationRequested();
+                if(copy!=null&&copy.Wide==job.Path)copy.Wide=path;
+                var decoded=Decode(path,job.Width,job.Icon);
                 if(copy!=null)GamePalette.Set(copy);
                 return decoded;
             });
@@ -125,7 +146,7 @@ partial class Shift {
         warmDelay.Interval=TimeSpan.FromMilliseconds(240);
         warmDelay.Tick+=delegate{
             warmDelay.Stop();
-            if(!Motion||modal||p.GridMode)return;
+            if(!Motion||modal||GridView)return;
             int ticket=sceneTicket;
             foreach(int i in new[]{index+1,index-1}){
                 if(i<0||i>=shown.Count)continue;
@@ -133,7 +154,7 @@ partial class Shift {
                 RequestArt(HeroFile(neighbor),HeroPixels(),4,()=>ticket==sceneTicket,ignore=>{},false,neighbor);
             }
         };
-        Closed+=delegate{artClosed=true;sceneDelay.Stop();warmDelay.Stop();artworkQueue.Clear();};
+        Closed+=delegate{coverCancel.Cancel();artClosed=true;sceneDelay.Stop();warmDelay.Stop();artworkQueue.Clear();};
     }
     static string HeroFile(Game g){return g==null?null:g.Banner??g.Wide??g.Art;}
     void ShowScene(bool force=false){

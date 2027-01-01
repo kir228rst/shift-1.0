@@ -163,7 +163,7 @@ partial class Shift {
             double factor=scope==null?.245:scope==PlayState.Ready?.329:.426;
             var b=Keyed(Btn(inside,()=>ChangePick(id,()=>draft.Scope=scope),(col-8)*factor,34,selected?"#FF292D38":clear,8),id);
             if(scope==PlayState.Ready)b.ToolTip="Файлы и игровой клиент доступны на этом компьютере";
-            if(scope==PlayState.Download)b.ToolTip="Игры из истории Steam, которые нужно установить";
+            if(scope==PlayState.Download)b.ToolTip="Игры Steam и Epic Games, которые нужно установить";
             Put(row,b,scope==PlayState.Ready?4:0,4,0,4);
         }
         var tagsTitle=Put(left,new Grid{Height=32},0,91,0,0,H.Stretch,V.Top);

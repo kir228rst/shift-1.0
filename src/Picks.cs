@@ -9,7 +9,7 @@ public enum PlayState { Check, Ready, Download }
 
 // Local availability is checked without starting a game or contacting a store.
 public static class Availability {
-    static bool HasHandler(string scheme) {
+    internal static bool HasHandler(string scheme) {
         try {
             var key = @"HKEY_CLASSES_ROOT\" + scheme + @"\shell\open\command";
             var command = Registry.GetValue(key,"","") as string;
@@ -39,7 +39,9 @@ public static class Availability {
     static string Inspect(Game game) {
         if (game.Platform == "Windows")
             return LocalTarget(game.Target) ? null : "Проверьте файл или ярлык";
+        if (game.Platform == "Xbox")return Library.ValidXbox(game.Target)?null:"Проверьте установку Xbox";
         if (game.Platform == "Epic Games") {
+            if(!game.Installed)return null;
             if (!HasHandler("com.epicgames.launcher")) return "Проверьте клиент Epic Games";
             if (!File.Exists(game.Icon) || !Directory.Exists(game.Folder) ||
                 !string.Equals(Path.GetExtension(game.Icon),".exe",StringComparison.OrdinalIgnoreCase))
@@ -63,9 +65,10 @@ public static class Availability {
     }
 
     public static void Check(Game game) {
+        if(game.Platform=="Windows")game.Installed=File.Exists(game.Target);
         string issue = Inspect(game);
         game.State = issue!=null ? PlayState.Check : game.Installed ? PlayState.Ready :
-            game.Platform=="Steam" ? PlayState.Download : PlayState.Check;
+            (game.Platform=="Steam"||game.Platform=="Epic Games") ? PlayState.Download : PlayState.Check;
         game.Status = game.State==PlayState.Ready ? "Готово к запуску" :
             game.State==PlayState.Download ? "Нужна установка" : issue ?? "Обновите библиотеку";
     }
